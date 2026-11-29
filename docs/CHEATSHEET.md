@@ -1,0 +1,63 @@
+# CarryContext cheat sheet
+
+CarryContext carries what an AI coding session knew into the next one, in any assistant (Claude Code, Codex, Gemini CLI, Copilot, Cursor). It runs on your computer; nothing is sent anywhere unless you choose an LLM to write summaries.
+
+**In VS Code:** run any command from the Command Palette (`Cmd/Ctrl+Shift+P`, type `CarryContext`), or click CarryContext in the status bar. **Getting Started** walks through each feature with a button to try it. **CLI:** `node bin/carrycontext.js <command>` in the repo, or the `carrycontext` command. Run it with no arguments to see them all.
+
+## Start in three steps
+
+1. **Install Claude Code Hooks** (if you use Claude Code), or run **Compact All** after a session.
+2. In a new session, any assistant, say: *"Read the handoff and continue."* Or use **Switch To Provider…**.
+3. Optional: **Connect Assistants to the MCP Server…** so assistants fetch context with tools.
+
+## Features
+
+| Feature | What it does | VS Code | CLI |
+|---|---|---|---|
+| **Handoff** | Goal, state, decisions, files, checks and next steps from the newest chats, written where every assistant looks | **Compact All** · **Create Handoff From a Specific Session…** | `compact-all` · `show` · `sync` |
+| **Automatic updates** | Updates the handoff when Claude compacts or a session ends, and loads it into new sessions | **Install Claude Code Hooks** | `hook claude` (used by the hooks) |
+| **Switch assistant** | Puts the handoff where the chosen assistant looks and opens it with a resume prompt | **Switch To Provider…** · **Copy Resume Prompt** | `prompt <provider>` |
+| **Per-branch context** | Each git branch has its own handoff; switching branches switches context | automatic | `activate` |
+| **Verified handoffs** | Checks the session's claims (files edited, tests passed) against git and recorded results: ✅ ⚠️ ❌ | automatic | |
+| **Search** | Typo-tolerant search over every chat and `.carrycontext` file; **Ask AI** answers from the matches | search box in the panel · **Find Handoff…** | |
+| **Decision log** | Append-only, hash-chained record of every decision; flags any later edit | **Show Decision Log** | `decisions [--verify] [--json]` |
+| **MCP server** | Read-only tools for assistants: `get_handoff`, `list_handoffs`, `search_handoffs`, `search_decisions`, `list_projects` | **Connect Assistants to the MCP Server…** | `mcp` · `mcp setup\|remove <assistant>` · `mcp status` |
+| **PR descriptions** | "Why these changes": goal, decisions, checks, open steps; copy it or save it as a git note | **PR Description From Handoff…** | `pr-body [--git-note]` |
+| **Secret audit** | Finds keys and tokens in assistant chat logs and CarryContext files, masked, with file and line | **Check for Leaked Secrets…** | `audit [--all] [--json]` |
+| **Parallel stories** | A branch, folder (git worktree) and window per story, all sharing one store | **Start Stories in Their Own Folders…** | `start-story --id ID --title T` |
+| **Move a question** | Takes a side question out of a chat: to a new chat, another branch, or nowhere | **Move a Question to Another Chat…** | |
+| **Usage and cost** | Tokens, active time and estimated cost per branch, session, model and question, from local logs | **Show Usage Report** · **Export Usage as CSV…** | `usage [--csv]` |
+| **Backups** | Daily copies of handoffs, decision logs and usage, readable only by you | **Back Up Now** · **Restore From Backup…** | |
+| **Summarizer** | Who writes the handoff: built-in (free, offline), Apple on-device, Ollama, or an API | **Select Summarizer LLM…** · **Set API Key…** | `doctor` |
+
+**The panel** (CarryContext in the Activity Bar) lists handoffs by branch and session. Its title bar has **Show Current Branch Only** / **Show All Branches** and **Refresh**. A session's row has **Create Handoff From This Session**, **Use as Latest Handoff** and **Copy Handoff Text**. **Show Actions…** opens the full menu.
+
+## Settings
+
+Search `carrycontext` in Settings. **User-only** settings can't be set by a project's `.vscode/settings.json` or `.carrycontext/config.json`, so a cloned repo can't redirect your data, open up access or switch off a protection.
+
+| Area | Settings | User-only |
+|---|---|---|
+| Sources and targets | `sources`, `targets`, `lookbackHours`, `handoffLimit`, `autoUpdate.*`, `verify.enabled` | |
+| Summarizer | `summarizer.provider`, `summarizer.model`, `summarizer.baseUrl`, `maxTranscriptChars` | ✅ |
+| Redaction | `redact.enabled`, `redact.extraPatterns` | ✅ |
+| Backups | `backup.folder`, `backup.keep` | ✅ |
+| Decision log | `decisions.log` | ✅ |
+| MCP server | `mcp.enabled`, `mcp.tools` (one switch per tool), `mcp.maxResultChars`, `mcp.allowedProjects` | ✅ |
+| Secret audit | `audit.sources`, `audit.includeStore`, `audit.includeBackups`, `audit.maxFileMB` | ✅ |
+| PR descriptions | `prNotes.sections`, `prNotes.maxChars`, `prNotes.notesRef` | |
+| Usage | `usage.showCost`, `usage.prices`, `usage.machineWatts`, `usage.electricityPrice` | |
+| Stories | `stories.branchPattern` | |
+
+## For security reviewers
+
+| | |
+|---|---|
+| **Reads** | Assistant chat logs on this computer: `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), `~/.codex/sessions` (or `CODEX_HOME`), `~/.gemini/tmp`; the project's git state; its own `.carrycontext` files. The secret audit with **All projects** also reads `~/.claude/history.jsonl`, `~/.codex/history.jsonl` and every backup. |
+| **Writes** | `.carrycontext/` in the project (handoffs, decision logs, state; git-ignored); copies of the handoff for each assistant (`.claude/handoff.md`, `.codex/handoff.md`, `.gemini/handoff.md`, ..., kept out of git) and a marked block in `AGENTS.md` / `GEMINI.md`; daily backups in `~/.carrycontext/backups` (owner-only); a per-user config file. Only when you ask: Claude Code hooks in `.claude/settings.local.json`, MCP entries in `.mcp.json`, `.gemini/settings.json` or `.vscode/mcp.json` (never a file in git), and git notes in `refs/notes/carrycontext`. |
+| **Runs** | `git`; `sysctl`; on macOS for the Apple on-device model only: `xcode-select`, `xcrun swiftc` (builds its helper) and `sandbox-exec` (runs it with no network and no writes). Assistants run `sh .carrycontext/hooks/*.sh` when hooks or MCP are set up. All with arguments passed directly, never through a shell. |
+| **Sends** | Nothing by default. Only when you choose an LLM summarizer: the redacted, condensed chat goes to that one provider (`api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, or the URL you set, such as Ollama on `localhost:11434` or an OpenAI-compatible API), over https (http only to your own machine). No telemetry, no analytics, no update checks. |
+| **Protects** | Secrets and personal paths are removed before anything is written or sent; API keys live in VS Code's secret storage; data-routing and access settings are user-only; the MCP server is stdio-only and read-only, limited to its own project unless you allow others by name; the secret audit and the decision-log check never change a file. |
+| **Ships** | No runtime dependencies. Releases are built by GitHub Actions with a `SHA256SUMS.txt`; CodeQL scans every change. |
+
+More detail: [SECURITY.md](../SECURITY.md) (each claim has a test in `test/security.test.js`) and the [README](../README.md).
