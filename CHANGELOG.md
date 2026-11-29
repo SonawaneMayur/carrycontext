@@ -4,6 +4,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-29
+
 ### Added
 
 - **Getting Started walkthrough** in VS Code (**CarryContext: Getting Started**, the status bar menu, or Help → Welcome): eight steps, each with a short page and buttons that run the feature, ticked off as you use them.
@@ -246,7 +248,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 - First release: Compact All, Claude Code hooks (PreCompact, SessionEnd, SessionStart), `/compact-all` command, named handoffs, sidebar panel, status bar menu, Switch To Provider for Claude Code, Codex, Gemini CLI, Copilot and Cursor, optional LLM summarizers (Anthropic, OpenAI, Gemini, Ollama, OpenAI-compatible).
 
-[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.8.0...v0.9.0

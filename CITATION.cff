@@ -8,7 +8,7 @@ authors:
 repository-code: "https://github.com/SonawaneMayur/carrycontext"
 url: "https://github.com/SonawaneMayur/carrycontext"
 license: MIT
-version: 0.11.0
+version: 0.12.0
 date-released: 2026-11-29
 keywords:
   - vscode-extension
