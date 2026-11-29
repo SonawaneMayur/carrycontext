@@ -14,7 +14,7 @@ const run = (...args) => execFileSync(process.execPath, [CLI, ...args], { encodi
 
 test('help lists every command', () => {
   const out = run();
-  for (const cmd of ['compact-all', 'sync', 'activate', 'show', 'usage', 'prompt', 'hook claude']) assert.match(out, new RegExp(cmd));
+  for (const cmd of ['compact-all', 'sync', 'activate', 'show', 'usage', 'prompt', 'decisions', 'pr-body', 'audit', 'mcp setup', 'mcp status', 'hook claude']) assert.match(out, new RegExp(cmd));
 });
 
 test('usage prints the report, or CSV with --csv', () => {

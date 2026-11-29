@@ -19,6 +19,27 @@ const { mainFolder } = require('./git');
  * @property {{showCost: boolean, prices: Record<string, Price>, machineWatts: number, electricityPrice: number}} usage   token stats (see src/core/usage.js)
  * @property {{folder: string, keep: number}} backup   daily copies of the shared store ('' = ~/.carrycontext/backups; keep 0 = off)
  * @property {{branchPattern: string}} stories   branch name for a new story: {id} and {title} are filled in
+ * @property {{log: boolean}} decisions   append-only, hash-chained decision log beside each handoff (see src/core/decisions.js)
+ * @property {McpConfig} mcp   local MCP server (see src/mcp/)
+ * @property {PrNotesConfig} prNotes   "why" section for pull requests (see src/core/prnote.js)
+ * @property {AuditConfig} audit   secret audit of assistant logs (see src/security/audit.js)
+ *
+ * @typedef {Object} McpConfig
+ * @property {boolean} enabled
+ * @property {Record<string, boolean>} tools   per-tool switch; a tool not listed uses its own default
+ * @property {number} maxResultChars           longest text one tool call returns
+ * @property {string[]} allowedProjects        other project folders the server may read (empty = only its own)
+ *
+ * @typedef {Object} PrNotesConfig
+ * @property {{goal: boolean, decisions: boolean, verification: boolean, nextSteps: boolean}} sections
+ * @property {number} maxChars
+ * @property {string} notesRef   git notes ref: refs/notes/<notesRef>
+ *
+ * @typedef {Object} AuditConfig
+ * @property {string[]} sources       providers whose logs are scanned
+ * @property {boolean} includeStore   CarryContext's own .carrycontext files
+ * @property {boolean} includeBackups CarryContext's backups
+ * @property {number} maxFileMB       larger files are skipped and listed as skipped
  *
  * $ per million tokens for one model. Cache writes default to 1.25x input (5-minute) and 2x (1-hour).
  * @typedef {{input: number, output: number, cacheRead: number, cacheWrite5m?: number, cacheWrite1h?: number}} Price
@@ -38,6 +59,10 @@ const DEFAULTS = {
   usage: { showCost: true, prices: {}, machineWatts: 15, electricityPrice: 0 },
   backup: { folder: '', keep: 7 },
   stories: { branchPattern: 'feature/{id}-{title}' },
+  decisions: { log: true },
+  mcp: { enabled: true, tools: {}, maxResultChars: 20000, allowedProjects: [] },
+  prNotes: { sections: { goal: true, decisions: true, verification: true, nextSteps: true }, maxChars: 6000, notesRef: 'carrycontext' },
+  audit: { sources: ['claude', 'codex', 'gemini'], includeStore: true, includeBackups: true, maxFileMB: 256 },
 };
 
 /**
@@ -47,7 +72,10 @@ const DEFAULTS = {
  * never from a project's .carrycontext/config.json. Otherwise a cloned repo could redirect
  * summaries, and the API key sent with them, to its own server.
  */
-const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup']; // backup: a repo mustn't point your backups at a synced folder
+// backup: a repo mustn't point your backups at a synced folder. decisions, audit: a repo mustn't
+// switch off the protections that check its own history or hide findings. mcp: which projects and
+// tools an assistant may read is yours to decide, not the repo's.
+const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'decisions', 'mcp', 'audit'];
 
 const dataDir = (cwd) => path.join(cwd, '.carrycontext');
 /**
@@ -70,6 +98,11 @@ const isUserOnly = (k) => USER_ONLY.includes(k);
 
 const clamp = (value, min, max, fallback) => (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback);
 const strings = (value, fallback) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : fallback);
+const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+/** Boolean switches by name, e.g. MCP tools; anything else is dropped. */
+const switches = (value) =>
+  Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {}).filter(([k, v]) => /^[a-z][a-z0-9_]{0,63}$/.test(k) && typeof v === 'boolean'));
+const NOTES_REF = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
  * Fill in defaults and keep values in safe ranges, whoever wrote them. For example a
@@ -103,6 +136,24 @@ function normalizeConfig(raw) {
     },
     stories: {
       branchPattern: typeof c.stories?.branchPattern === 'string' && c.stories.branchPattern.includes('{id}') ? c.stories.branchPattern : DEFAULTS.stories.branchPattern,
+    },
+    decisions: { log: c.decisions?.log !== false },
+    mcp: {
+      enabled: c.mcp?.enabled !== false,
+      tools: switches(c.mcp?.tools),
+      maxResultChars: clamp(c.mcp?.maxResultChars, 1000, 500000, DEFAULTS.mcp.maxResultChars),
+      allowedProjects: [...new Set(strings(c.mcp?.allowedProjects, []).map((p) => p.trim()).filter(Boolean))].slice(0, 100),
+    },
+    prNotes: {
+      sections: Object.fromEntries(Object.entries(DEFAULTS.prNotes.sections).map(([k, v]) => [k, bool(c.prNotes?.sections?.[k], v)])),
+      maxChars: clamp(c.prNotes?.maxChars, 500, 60000, DEFAULTS.prNotes.maxChars),
+      notesRef: typeof c.prNotes?.notesRef === 'string' && NOTES_REF.test(c.prNotes.notesRef) ? c.prNotes.notesRef : DEFAULTS.prNotes.notesRef,
+    },
+    audit: {
+      sources: strings(c.audit?.sources, DEFAULTS.audit.sources),
+      includeStore: c.audit?.includeStore !== false,
+      includeBackups: c.audit?.includeBackups !== false,
+      maxFileMB: clamp(c.audit?.maxFileMB, 1, 4096, DEFAULTS.audit.maxFileMB),
     },
   };
 }

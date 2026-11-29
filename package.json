@@ -185,6 +185,26 @@
         "title": "Copy Handoff Text",
         "category": "CarryContext",
         "icon": "$(copy)"
+      },
+      {
+        "command": "carrycontext.showDecisions",
+        "title": "Show Decision Log",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.prDescription",
+        "title": "PR Description From Handoff…",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.auditSecrets",
+        "title": "Check for Leaked Secrets…",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.setupMcp",
+        "title": "Connect Assistants to the MCP Server…",
+        "category": "CarryContext"
       }
     ],
     "configuration": {
@@ -340,6 +360,156 @@
           "scope": "machine",
           "default": 150000,
           "description": "Transcript characters sent to the summarizer LLM (head and tail are kept). User settings only: a workspace or repo cannot change it."
+        },
+        "carrycontext.decisions.log": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Keep an append-only, hash-chained log of every decision (`decisions.jsonl` beside each branch's handoff), so later edits to a decision show up. User setting only: a repo can't turn it off."
+        },
+        "carrycontext.mcp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Allow CarryContext's local MCP server to run. When off, it refuses to start and every tool reports that it is turned off. Assistants are only connected through **Connect Assistants to the MCP Server…**."
+        },
+        "carrycontext.mcp.tools": {
+          "type": "object",
+          "scope": "machine",
+          "markdownDescription": "Switch each MCP tool on or off. Changes apply to the next tool call, without restarting the assistant.",
+          "properties": {
+            "get_handoff": {
+              "type": "boolean",
+              "default": true,
+              "description": "A branch's handoff (the checked-out branch by default)."
+            },
+            "list_handoffs": {
+              "type": "boolean",
+              "default": true,
+              "description": "Saved handoffs by branch and session."
+            },
+            "search_handoffs": {
+              "type": "boolean",
+              "default": true,
+              "description": "Saved handoffs containing given words."
+            },
+            "search_decisions": {
+              "type": "boolean",
+              "default": true,
+              "description": "Decisions from the append-only log, with its integrity."
+            },
+            "list_projects": {
+              "type": "boolean",
+              "default": true,
+              "description": "The projects the server may read."
+            }
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "default": {
+            "get_handoff": true,
+            "list_handoffs": true,
+            "search_handoffs": true,
+            "search_decisions": true,
+            "list_projects": true
+          }
+        },
+        "carrycontext.mcp.maxResultChars": {
+          "type": "number",
+          "default": 20000,
+          "minimum": 1000,
+          "maximum": 500000,
+          "scope": "machine",
+          "markdownDescription": "Longest text one MCP tool call returns; longer results are cut."
+        },
+        "carrycontext.mcp.allowedProjects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "markdownDescription": "Other project folders (absolute paths, `~` allowed) whose handoffs and decisions the MCP server may also read, by project name. Empty: each server reads only its own project. Only you can set this; a repo can't add itself or others."
+        },
+        "carrycontext.prNotes.sections": {
+          "type": "object",
+          "markdownDescription": "What **PR Description From Handoff…** and `carrycontext pr-body` include.",
+          "properties": {
+            "goal": {
+              "type": "boolean",
+              "default": true,
+              "description": "The goal of the work."
+            },
+            "decisions": {
+              "type": "boolean",
+              "default": true,
+              "description": "Decisions made on the branch, from the decision log."
+            },
+            "verification": {
+              "type": "boolean",
+              "default": true,
+              "description": "Verification counts and contradicted claims."
+            },
+            "nextSteps": {
+              "type": "boolean",
+              "default": true,
+              "description": "Next steps still open."
+            }
+          },
+          "additionalProperties": false,
+          "default": {
+            "goal": true,
+            "decisions": true,
+            "verification": true,
+            "nextSteps": true
+          }
+        },
+        "carrycontext.prNotes.maxChars": {
+          "type": "number",
+          "default": 6000,
+          "minimum": 500,
+          "maximum": 60000,
+          "markdownDescription": "Longest PR description; longer ones are cut at a line break."
+        },
+        "carrycontext.prNotes.notesRef": {
+          "type": "string",
+          "default": "carrycontext",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "markdownDescription": "Git notes ref for **Save as Git Note**: `refs/notes/<name>`. Notes stay local until you push them (`git push origin refs/notes/<name>`)."
+        },
+        "carrycontext.audit.sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "claude",
+            "codex",
+            "gemini"
+          ],
+          "scope": "machine",
+          "markdownDescription": "Whose chat logs **Check for Leaked Secrets…** reads. User setting only: a repo can't hide findings."
+        },
+        "carrycontext.audit.includeStore": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Also check CarryContext's own files in `.carrycontext`."
+        },
+        "carrycontext.audit.includeBackups": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Also check CarryContext's backups."
+        },
+        "carrycontext.audit.maxFileMB": {
+          "type": "number",
+          "default": 256,
+          "minimum": 1,
+          "maximum": 4096,
+          "scope": "machine",
+          "markdownDescription": "Files larger than this are skipped, and listed as skipped in the report."
         }
       }
     },

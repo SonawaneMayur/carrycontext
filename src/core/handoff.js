@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { dataDir, storeDir } = require('./config');
 const { writeFile, readText, readJson, mtime, upsertManagedBlock, rel } = require('./util');
 const { sanitize } = require('./sanitize');
+const { redactSecrets } = require('../security/secrets');
 const { listSaved, catalog, pruneHistory } = require('./catalog');
 const { SECTIONS, parseSections, heuristicSections, compactionSummary, llmSections, shortText, mergeDecisions } = require('./summarize');
 const { verifyClaims, countClaims, renderClaims, summaryLine } = require('./claims');
@@ -33,6 +34,7 @@ const {
   storyId,
 } = require('./git');
 const { backup, now, PARTS } = require('./backup');
+const { recordDecisions } = require('./decisions');
 const { getProvider, listProviders } = require('../providers');
 const { getLlm } = require('../llm');
 
@@ -205,7 +207,7 @@ function writeMovedHandoff(cwd, config, branch, from, ref, question, span) {
     session: MOVED,
     description,
   });
-  const file = path.join(branchPaths(cwd, branch).saved, handoffFileName([{ ref }], MOVED, description));
+  const file = path.join(branchPaths(cwd, branch).saved, handoffFileName([{ ref }], MOVED, description, config.redact));
   writeFile(file, cleanDoc(doc, cwd, config));
   ensureGitignore(cwd);
   return file;
@@ -340,9 +342,24 @@ async function writeBranchHandoff({ cwd, branch, current, messages, sessions, so
   if (prev['Side questions'] && !sections['Side questions']) sections['Side questions'] = prev['Side questions'];
   // Decisions only accumulate, so repeated compactions can't summarize them away.
   const tag = [new Date().toISOString().slice(0, 10), branch].filter(Boolean).join(' · ');
-  sections['Key decisions'] =
-    mergeDecisions(prev['Key decisions'], sections['Key decisions'], tag) ||
-    '_None recorded yet. Decisions come from an LLM summary, /compact-all, or rule-like statements in your messages ("always…", "don\'t…")._';
+  const merged = mergeDecisions(prev['Key decisions'], sections['Key decisions'], tag);
+  // The append-only log keeps every decision, with a hash chain that shows later edits.
+  const logLine = recordDecisions({
+    cwd,
+    config,
+    branch,
+    before: prev['Key decisions'] || '',
+    after: merged,
+    session: sources.map((s) => `${s.provider}:${s.id.slice(0, 8)}`).join(', '),
+    trigger,
+    summarizer,
+  });
+  sections['Key decisions'] = [
+    merged || '_None recorded yet. Decisions come from an LLM summary, /compact-all, or rule-like statements in your messages ("always…", "don\'t…")._',
+    logLine,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   // Other sessions on this branch stay visible, so this save can't hide their work.
   sections['Other recent sessions'] = otherSessions(cwd, branch, sources, config);
@@ -353,7 +370,7 @@ async function writeBranchHandoff({ cwd, branch, current, messages, sessions, so
 
   const counts = claims.length ? countClaims(claims) : null;
   const doc = cleanDoc(renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warning, session, description, counts }), cwd, config);
-  const sessionFile = saveHandoff(cwd, doc, config, branch, handoffFileName(sessions, session, description));
+  const sessionFile = saveHandoff(cwd, doc, config, branch, handoffFileName(sessions, session, description, config.redact));
   return { doc, sessionFile, warning, summarizer, branch, verification: counts };
 }
 
@@ -642,10 +659,16 @@ function sessionName(sessions, messages) {
   return ref.title || shortText(firstPrompt, 6) || ref.id.slice(0, 8);
 }
 
-/** e.g. "claude-vs-code-compact-all-handoff-utility--add-readme-and-tests.md" */
-function handoffFileName(sessions, session, description) {
+/**
+ * e.g. "claude-vs-code-compact-all-handoff-utility--add-readme-and-tests.md". The title and
+ * description come from your messages, so they are redacted like the handoff itself: a key in a
+ * first prompt must not end up in a file name (or in the index that lists them).
+ * @param {{enabled?: boolean, extraPatterns?: string[]}} [redact]
+ */
+function handoffFileName(sessions, session, description, redact) {
   const providers = [...new Set(sessions.map((s) => s.ref.provider))].join('-');
-  return `${providers}-${slugify(session)}--${slugify(description)}.md`;
+  const clean = (text) => (redact?.enabled === false ? text : redactSecrets(text, redact?.extraPatterns).text);
+  return `${providers}-${slugify(clean(session))}--${slugify(clean(description))}.md`;
 }
 
 function slugify(text, max = 50) {
@@ -738,7 +761,8 @@ function resumePrompt(cwd, providerId) {
 
 // Handoffs can contain anything from a conversation, so they stay out of git for now. So does
 // usage.json, which holds the start of your most expensive questions.
-const GITIGNORED = ['handoff.md', 'handoffs/', 'branches/', 'inbox/', 'requests/', 'start-chat', 'state.json', 'hook.log', 'usage.json'];
+// decisions.jsonl and *.lock: the decision log outside git and its lock, like the handoffs.
+const GITIGNORED = ['handoff.md', 'handoffs/', 'branches/', 'inbox/', 'requests/', 'start-chat', 'state.json', 'hook.log', 'usage.json', 'decisions.jsonl', '*.lock'];
 
 /** Add any missing entries; lines the user added are kept. */
 function ensureGitignore(cwd) {

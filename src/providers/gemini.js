@@ -2,16 +2,21 @@
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { readJson, listFiles, mtime } = require('../core/util');
+const { readJson, listFiles, walkFiles, mtime } = require('../core/util');
 
 // Gemini CLI keeps per-project data in ~/.gemini/tmp/<sha256(cwd)>/
-const projectTmp = (cwd) =>
-  path.join(os.homedir(), '.gemini', 'tmp', crypto.createHash('sha256').update(cwd).digest('hex'));
+const tmpRoot = () => path.join(os.homedir(), '.gemini', 'tmp');
+const projectTmp = (cwd) => path.join(tmpRoot(), crypto.createHash('sha256').update(cwd).digest('hex'));
 
 /** @type {import('./types').ProviderAdapter} */
 module.exports = {
   id: 'gemini',
   label: 'Gemini CLI',
+
+  // Chats, checkpoints and logs: this project's folder, or every project's with `all`.
+  auditFiles(cwd, { all = false } = {}) {
+    return walkFiles(all ? tmpRoot() : projectTmp(cwd), { match: (n) => /\.(json|jsonl)$/.test(n), maxDepth: 4 });
+  },
 
   async listSessions(cwd, { limit = Infinity } = {}) {
     const dir = projectTmp(cwd);

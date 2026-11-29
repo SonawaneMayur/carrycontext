@@ -83,6 +83,66 @@ function listFiles(dir, predicate = () => true) {
   }
 }
 
+/**
+ * Every file under `dir` that `match` accepts, depth-first, at most `maxDepth` folders down.
+ * Symbolic links are never followed, so a planted link can't point a walk at other folders.
+ * @param {string} dir
+ * @param {{match?: (name: string) => boolean, maxDepth?: number, skipDirs?: Set<string>}} [opts]
+ * @returns {string[]}
+ */
+function walkFiles(dir, { match = () => true, maxDepth = 8, skipDirs = new Set() } = {}) {
+  const out = [];
+  const visit = (d, depth) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (depth < maxDepth && !skipDirs.has(e.name)) visit(full, depth + 1);
+      } else if (e.isFile() && match(e.name)) out.push(full);
+    }
+  };
+  visit(dir, 0);
+  return out;
+}
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Run fn while holding `<file>.lock`, so two processes (a hook and the extension) can't
+ * interleave read-then-append updates of the same file. A lock older than `staleMs` is left
+ * from a process that died and is taken over.
+ * @template T
+ * @param {string} file
+ * @param {() => T} fn
+ * @returns {T}
+ */
+function withLock(file, fn, { timeoutMs = 5000, staleMs = 30000 } = {}) {
+  const lock = `${file}.lock`;
+  ensureDir(path.dirname(file));
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(lock, 'wx'));
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      if (Date.now() - mtime(lock) > staleMs) fs.rmSync(lock, { force: true });
+      else if (Date.now() > deadline) throw new Error(`${path.basename(file)} is locked by another CarryContext process`);
+      else sleepSync(25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
 function truncate(text, max) {
   if (!text || text.length <= max) return text || '';
   return `${text.slice(0, max)}… [truncated ${text.length - max} chars]`;
@@ -161,6 +221,8 @@ module.exports = {
   readFirstLine,
   mtime,
   listFiles,
+  walkFiles,
+  withLock,
   truncate,
   upsertManagedBlock,
   shortenPaths,

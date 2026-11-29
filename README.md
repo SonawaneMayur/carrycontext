@@ -45,6 +45,10 @@ To package it: `npx @vscode/vsce package`, then install the `.vsix` file.
 | **Select Summarizer LLM… / Set API Key…** | Choose which LLM writes the handoff (or none) |
 | **Find Handoff…** | Search saved handoffs by title, branch, description or any text inside them (also the 🔍 at the top of the panel) |
 | **Copy Resume Prompt** | Copies a prompt that tells any assistant to read the handoff and continue |
+| **Show Decision Log** | Every decision recorded on this project, by branch, and whether the log is unchanged since written (see [Decision log](#decision-log)) |
+| **PR Description From Handoff…** | The goal, decisions and checks behind this branch, to paste into a pull request or save as a git note (see [PR descriptions](#pr-descriptions-from-the-handoff)) |
+| **Check for Leaked Secrets…** | Look for keys, tokens and passwords in assistant chat logs and CarryContext files; read-only (see [Secret audit](#secret-audit)) |
+| **Connect Assistants to the MCP Server…** | Let Claude Code, Gemini CLI, Copilot or Codex read handoffs and decisions through tools (see [MCP server](#mcp-server)) |
 | **Show Usage Report / Export Usage as CSV…** | Tokens, models, active time and estimated cost by branch, session, model, day and question, from the logs on your computer (see [Usage stats](#usage-stats)) |
 
 The status bar shows how long ago the handoff was updated. Click it to switch provider.
@@ -166,6 +170,109 @@ The **Key decisions** section only grows. Each handoff adds new decisions to the
 - Store handoffs per branch, so contexts never mix _(2026-10-25 · main)_
 ```
 
+**The log can't be quietly rewritten.** Each decision is also appended to `decisions.jsonl` beside the branch's handoff (`.carrycontext/branches/<branch>/`, or `.carrycontext/` outside git), one JSON line with when, where it came from (`user request`, the summarizer, `imported`) and which session. Nothing is ever rewritten, and each line holds the SHA-256 of the line before, so if an assistant or a person later edits, removes or reorders a decision, it shows:
+
+```
+_⚠️ Decision log `.carrycontext/branches/main/decisions.jsonl`: entry 7 was changed after it was written. Check it with `carrycontext decisions --verify`._
+```
+
+When it's intact, the handoff says so (`_Decision log: 12 entries, none changed since written._`). This makes edits visible; someone who rewrites the whole chain can still make it verify. **Show Decision Log** lists every branch's decisions; `carrycontext decisions --verify` exits 1 when a log was changed, for scripts and CI.
+
+| Setting | Default | |
+|---|---|---|
+| `carrycontext.decisions.log` | `true` | Keep the log. User setting only, so a repo can't turn it off |
+
+## MCP server
+
+Any assistant that speaks the [Model Context Protocol](https://modelcontextprotocol.io) can ask CarryContext for context with tools, instead of reading a file:
+
+| Tool | Returns |
+|---|---|
+| `get_handoff` | A branch's handoff, the checked-out branch's by default |
+| `list_handoffs` | Saved handoffs by branch and session, with verification counts |
+| `search_handoffs` | Saved handoffs containing every word of a query, with the text around it |
+| `search_decisions` | Decisions from the log, typo-tolerant, with whether the log is intact |
+| `list_projects` | The projects this server may read |
+
+**Connect Assistants to the MCP Server…** (or `carrycontext mcp setup <assistant>`) connects one assistant at a time:
+
+| Assistant | What CarryContext does |
+|---|---|
+| Claude Code | Adds a `carrycontext` entry to `.mcp.json` |
+| Gemini CLI | Adds it to `.gemini/settings.json` |
+| VS Code (Copilot agent mode) | Adds it to `.vscode/mcp.json` |
+| Codex | Shows the block to add to `~/.codex/config.toml` yourself, since every project shares that file |
+
+Your own entries and settings in those files are kept. A file CarryContext creates is kept out of git. A file that's already in git is never edited, because the entry holds a path on your computer; you get the entry to add yourself instead. Each entry starts `.carrycontext/hooks/mcp.sh`, which the extension rewrites when it starts, so updates never leave a stale path. **Disconnect** (or `carrycontext mcp remove <assistant>`) takes the entry out again. `carrycontext mcp status` shows which are connected. macOS and Linux for now, like the hooks.
+
+**One project per server, unless you allow more.** A server reads only the project it was set up in. To let assistants read other projects' handoffs too, for example a backend and its frontend, list them in your user settings. Assistants then see a `project` argument and choose by name (`list_projects`), never by path:
+
+```jsonc
+"carrycontext.mcp.allowedProjects": ["~/work/api", "~/work/web"]
+```
+
+Keep this list short. Anything a project's files contain could try to talk an assistant into fetching another project's context, and only projects on the list can be fetched.
+
+| Setting | Default | |
+|---|---|---|
+| `carrycontext.mcp.enabled` | `true` | Off: the server won't start, and every tool says it is off |
+| `carrycontext.mcp.tools` | all on | A checkbox per tool. Applies to the next call, without restarting the assistant |
+| `carrycontext.mcp.maxResultChars` | `20000` | Longest result of one call |
+| `carrycontext.mcp.allowedProjects` | `[]` | Other project folders the server may read |
+
+All four are user settings, so a repo can't open up access. Tools only read local files; none writes, runs commands or uses the network, and every result is redacted again.
+
+## PR descriptions from the handoff
+
+Reviewers see the diff, not why it looks that way. **PR Description From Handoff…** (or `carrycontext pr-body`) builds a "Why these changes" section for the checked-out branch from what CarryContext recorded:
+
+```markdown
+## Why these changes
+
+**Goal:** Add a response cache to the API.
+
+### Decisions
+
+- Always invalidate the cache on writes. _(2026-11-29 · user request)_
+- Never cache error responses. _(2026-11-29 · user request)_
+
+_Decision log: 2 entries, none changed since written._
+
+### Verification
+
+14 verified, 2 unverified, 0 contradicted (claims checked against git and recorded command results)
+
+### Still open
+
+- Add a test for cache expiry
+```
+
+It opens in a tab you can edit. Then **Copy** it into the pull request, or **Save as Git Note** to attach it to the commit (`refs/notes/carrycontext`). It never includes transcript text, and it is redacted again, edits included. Nothing is posted or pushed: `carrycontext pr-body | gh pr create --body-file -` uses it with the GitHub CLI, and `git push origin refs/notes/carrycontext` shares the notes when you want to.
+
+| Setting | Default | |
+|---|---|---|
+| `carrycontext.prNotes.sections` | all on | Goal, decisions, verification, next steps: a checkbox each |
+| `carrycontext.prNotes.maxChars` | `6000` | Longer descriptions are cut at a line break |
+| `carrycontext.prNotes.notesRef` | `carrycontext` | Git notes go to `refs/notes/<name>` |
+
+## Secret audit
+
+AI assistants keep a log of every chat, and the keys and tokens in them: ones you pasted, and ones the assistant printed while working. **Check for Leaked Secrets…** (or `carrycontext audit`) looks through them:
+
+- Claude Code transcripts (sub-agents' too), Codex rollouts of any date and Gemini CLI chats, for **this project** or **every project on this computer** (`--all`, which also covers Claude's and Codex's prompt histories)
+- CarryContext's own `.carrycontext` files and backups
+
+It uses the same patterns as redaction, so it reports exactly what redaction would remove, including your own `carrycontext.redact.extraPatterns`. The report groups each secret's repeats, shows only a masked value (`ghp_…(40 chars)`, nothing of a password) and every file and line it's in, and says what to do: **rotate first**, because deleting a file doesn't undo a leak. It's read-only: nothing is changed, deleted or sent, the report opens as an unsaved tab, and the CLI exits 1 when it finds something (`--json` for scripts).
+
+| Setting | Default | |
+|---|---|---|
+| `carrycontext.audit.sources` | `["claude", "codex", "gemini"]` | Whose logs are read |
+| `carrycontext.audit.includeStore` | `true` | Also CarryContext's `.carrycontext` files |
+| `carrycontext.audit.includeBackups` | `true` | Also CarryContext's backups |
+| `carrycontext.audit.maxFileMB` | `256` | Larger files are skipped and listed |
+
+User settings only, so a repo can't hide its own findings.
+
 ## Verified handoffs
 
 A summary can be wrong: a session may say it edited a file it never wrote, or that tests pass when the last run failed. Every handoff checks what the session claims against git and the session's own recorded results, and says what it found:
@@ -253,6 +360,10 @@ node bin/carrycontext.js activate     # make the checked-out branch's handoff ac
 node bin/carrycontext.js doctor       # which summarizers are usable; never prints key values
 node bin/carrycontext.js usage        # tokens, models, time and estimated cost (--csv for CSV)
 node bin/carrycontext.js prompt codex  # print a resume prompt for codex
+node bin/carrycontext.js decisions --verify   # the decision log; exits 1 if it was changed
+node bin/carrycontext.js pr-body [--git-note] # "why these changes" for a pull request
+node bin/carrycontext.js audit [--all] [--json]  # secrets in assistant logs; exits 1 if found
+node bin/carrycontext.js mcp setup claude     # connect an assistant to the MCP server (also: remove, status)
 ```
 
 ## Extending
@@ -277,6 +388,21 @@ Leave out `listSessions`/`readSession` for a target-only provider (like Copilot 
 
 **New summarizer LLM.** Call `registerLlm(id, { label, defaultModel, envKey, needsKey, complete })` in [src/llm/index.js](src/llm/index.js).
 
+**New MCP tool.** Add a module in [src/mcp/tools/](src/mcp/tools/), require it from `index.js`, and add its switch under `carrycontext.mcp.tools` in `package.json`. The server checks arguments against `properties`, adds `project` when other projects are allowed (`crossProject: true`), and sanitizes and caps whatever `run` returns:
+
+```js
+registerTool({
+  name: 'list_gotchas',
+  title: 'List gotchas',
+  description: "The branch's Gotchas section.",
+  properties: { branch: { type: 'string', description: 'Git branch name.', maxLength: 250 } },
+  crossProject: true,
+  run: ({ project }, { branch }) => parseSections(readText(branchPaths(project.cwd, branch).handoff) || '').Gotchas || 'None recorded.',
+});
+```
+
+**New assistant for the MCP server.** Call `registerClient({ id, label, file, serversKey, entry })` in [src/mcp/clients.js](src/mcp/clients.js), or give `snippet` instead of `file` when its config is shared by every project. **Secret audit** of a new assistant's logs: give its provider adapter `auditFiles(cwd, { all })`.
+
 ## Security and privacy
 
 - **Secrets are redacted** before anything is written or sent to a summarizer: API keys (Anthropic, OpenAI, GitHub, AWS, Google, Slack, Stripe), private keys, JWTs, passwords and URL credentials become `[REDACTED:<kind>]`. Add your own formats with `carrycontext.redact.extraPatterns`.
@@ -284,6 +410,9 @@ Leave out `listSessions`/`readSession` for a target-only provider (like Copilot 
 - **Local by default:** nothing leaves your machine unless you pick an LLM summarizer, and then only the redacted transcript goes to that provider.
 - **API keys** live in VS Code's secret storage (or your environment for the CLI), never in project files.
 - **Repos can't redirect your data:** the summarizer, its URL and redaction are user-only settings, so a cloned repo's `.vscode/settings.json` or `.carrycontext/config.json` can't send your conversation or API key elsewhere. Summaries go over https only (http only to localhost).
+- **The decision log shows tampering:** it is append-only and hash-chained, so a decision changed afterwards is flagged.
+- **The MCP server is local and read-only:** stdio only, no network, one project unless you allow others by name, every tool switchable, results redacted again.
+- **The secret audit only reads:** it reports masked values with file and line, and never changes or sends a file.
 - **Usage stats stay local:** read from the logs on your computer and priced from a built-in table, with no network call. Question text in the report is redacted like a handoff, and the cache stores no paths.
 
 Details, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md).
@@ -312,6 +441,16 @@ src/core/usage.js          usage stats from local logs: tokens, active time, est
 src/core/git.js            current branch from .git/HEAD; Repository state section from git
 src/core/summarize.js      heuristic + LLM summaries, transcript condensing
 src/core/claudeHooks.js    hook script, settings.local.json merge, /compact-all, inbox
+src/core/decisions.js      append-only, hash-chained decision log per branch; verify, search
+src/core/prnote.js         "why these changes" for pull requests; git notes
+src/core/launcher.js       shell code that finds Node for scripts assistants run (hooks, MCP)
+src/mcp/protocol.js        JSON-RPC over stdio (MCP transport)
+src/mcp/server.js          MCP handlers: settings per call, allowlist, argument checks, sanitized results
+src/mcp/registry.js        MCP tool registry and argument checking
+src/mcp/projects.js        which projects a server may read (its own + carrycontext.mcp.allowedProjects)
+src/mcp/tools/*.js         the MCP tools
+src/mcp/clients.js         connecting assistants: config files, launcher, Codex snippet
+src/security/audit.js      secret audit of assistant logs and CarryContext files (read-only)
 src/providers/*.js         transcript readers and handoff targets per assistant
 src/llm/index.js           Anthropic, OpenAI, Gemini, Ollama, OpenAI-compatible clients
 src/core/sanitize.js       cleaning pipeline for everything written or sent (secrets, paths)

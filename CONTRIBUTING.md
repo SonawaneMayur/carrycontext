@@ -47,12 +47,16 @@ Each extension point is a registry with a **contract test**: once you register s
 | A secret format | `src/security/secrets.js` (`registerSecretPattern` or the built-in list) | A fake example in `FAKE_SECRETS` (`test/helpers/fakeSecrets.js`), built at runtime so it never looks like a real key in the repo |
 | A verification check | `src/core/claims.js` (`registerClaimChecker`: `extract` claims from the session's steps, `verify` each one) | Cases in `test/claims.test.js` for verified, unverified and contradicted |
 | A cleaning step for output | `src/core/sanitize.js` (`registerSanitizer`) | A case in `test/secrets.test.js` or `test/security.test.js` |
+| An MCP tool | A module in `src/mcp/tools/` that calls `registerTool`, required from `src/mcp/tools/index.js` | Its switch under `carrycontext.mcp.tools` in `package.json` (a test fails without it), and cases in `test/mcp.test.js` |
+| An assistant that can use the MCP server | `src/mcp/clients.js` (`registerClient`: its project config file and entry shape, or a snippet when its config is shared by every project) | Cases in `test/mcpClients.test.js` |
+| Logs for the secret audit | The provider's `auditFiles(cwd, {all})` in `src/providers/` | A provider that reads sessions without it fails `test/audit.test.js` |
 
 Rules that keep the project safe:
 
 - Everything written to disk or sent to an LLM goes through `sanitize()`.
 - A setting that decides where data goes, how much is sent, or whether it's redacted must be **user-only**: add it to `USER_ONLY` in `src/core/config.js` and give it `"scope": "machine"` in `package.json`. A test fails if the two disagree.
 - Never trust paths or URLs that come from a project's files (config, inbox payloads, handoffs): a cloned repo controls them.
+- MCP tools only read. They take names, never paths, and the server checks their arguments, restricts them to allowed projects and sanitizes their output, so a tool can't bypass those rules.
 - Tests run in a sandbox (`test/helpers/env.js`) with a temporary `HOME`, so they never touch your real `~/.claude`, `~/.codex` or `~/.gemini`. Use it in new test files.
 - Test data is synthetic. Never commit real transcripts, handoffs or keys.
 - Don't add runtime dependencies; `npm run check` fails if `dependencies` is not empty.

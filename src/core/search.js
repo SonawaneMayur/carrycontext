@@ -403,4 +403,4 @@ async function askSessions(index, query, results, { config, apiKey, cwd }) {
   return { answer: answer.trim(), sources };
 }
 
-module.exports = { buildIndex, searchIndex, askSessions, editDistance, wordScore, queryWords };
+module.exports = { buildIndex, searchIndex, askSessions, editDistance, wordScore, queryWords, tokenize };

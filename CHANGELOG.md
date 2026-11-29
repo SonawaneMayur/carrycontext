@@ -4,6 +4,21 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Append-only decision log.** Every decision a handoff records also goes into `decisions.jsonl` beside that branch's handoff, one JSON line each, never rewritten. Each entry holds the SHA-256 of the one before, so an entry changed, removed or moved afterwards shows up: the handoff's Key decisions section says whether the log is intact, and `carrycontext decisions --verify` exits 1 when it isn't. Decisions already in a handoff are imported once. **Show Decision Log** and `carrycontext decisions [--branch] [--json]` show it. Off with `carrycontext.decisions.log` (user setting only).
+- **Local MCP server.** `carrycontext mcp` gives any MCP assistant five read-only tools: `get_handoff`, `list_handoffs`, `search_handoffs`, `search_decisions` (typo-tolerant, with the log's integrity) and `list_projects`. **Connect Assistants to the MCP Server…** (or `carrycontext mcp setup claude|gemini|vscode|codex`) adds it to Claude Code's `.mcp.json`, Gemini CLI's `.gemini/settings.json` or VS Code's `.vscode/mcp.json`, merged into your own file and kept out of git; a file in git, and Codex's shared `~/.codex/config.toml`, are never edited (you get the entry to add yourself). Each server reads only its own project unless you list others in `carrycontext.mcp.allowedProjects`, which assistants then name by project name, never by path. Every tool can be switched off (`carrycontext.mcp.tools`), as can the server (`carrycontext.mcp.enabled`); results are sanitized again and capped (`carrycontext.mcp.maxResultChars`). All `mcp` settings are user-only.
+- **PR descriptions from the handoff.** **PR Description From Handoff…** and `carrycontext pr-body` build a "Why these changes" section: the goal, the branch's logged decisions, verification counts with contradicted claims, and open next steps. No transcript text, sanitized, capped (`carrycontext.prNotes.maxChars`), each part switchable (`carrycontext.prNotes.sections`). Copy it, or save it as a git note on HEAD in `refs/notes/carrycontext` (`--git-note`; ref in `carrycontext.prNotes.notesRef`). Notes are never pushed.
+- **Secret audit.** **Check for Leaked Secrets…** and `carrycontext audit [--all] [--json]` look for API keys, tokens, private keys and passwords in Claude Code, Codex and Gemini logs, and in CarryContext's own files and backups, for this project or every project on the computer. It finds exactly what redaction would remove (JSON escapes in transcripts are decoded first), groups repeats of one secret, shows masked values only, and says to rotate first. Read-only: nothing is changed or sent; the report opens as an unsaved tab, and the CLI exits 1 when it finds something. Which logs are read, and a size limit, are user settings (`carrycontext.audit.*`).
+
+### Changed
+
+- The decision log (outside git) and lock files are added to `.carrycontext/.gitignore`, and the log is included in backups.
+
+### Fixed
+
+- **A secret in a chat's first message could end up in a handoff's file name.** Saved handoffs are named after the session title and description, which come from your messages, and the name wasn't redacted: a key pasted in the first prompt became part of the file name in `.carrycontext/handoffs/` and of `index.json`, lowercased and cut short. Names are now redacted like the handoff itself. Found by the new secret audit; run **Check for Leaked Secrets…** to find files named before this fix, then rotate the key and delete them.
+
 ## [0.10.0] - 2026-11-24
 
 ### Added

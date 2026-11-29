@@ -395,5 +395,8 @@ module.exports = {
   shortText,
   isSubstantive,
   mergeDecisions,
+  decisionEntries,
+  normalizeDecision: normalize,
+  DECISION_TAG,
   constraintStatements,
 };

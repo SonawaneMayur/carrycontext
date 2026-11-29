@@ -1,0 +1,8 @@
+// @ts-check
+// The built-in MCP tools. A new tool: add a module next to these that calls registerTool(), and
+// require it here. Its on/off switch (carrycontext.mcp.tools.<name>) works without further code.
+require('./handoffs');
+require('./decisions');
+require('./projects');
+
+module.exports = require('../registry');

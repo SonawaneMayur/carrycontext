@@ -13,6 +13,11 @@ const { installClaudeHooks, updateHookSettings, writeHookScript, hooksInstalled,
 const { getProvider, listProviders } = require('./providers');
 const { getLlm, listLlms } = require('./llm');
 const { ago, readText, readJson, listFiles, mtime, tildify, shellQuote: posixQuote } = require('./core/util');
+const { renderLogs } = require('./core/decisions');
+const { buildPrBody, writeGitNote } = require('./core/prnote');
+const { sanitize } = require('./core/sanitize');
+const { runAudit, renderAuditReport } = require('./security/audit');
+const { setupClient, removeClient, clientStatus, refreshLauncher } = require('./mcp/clients');
 const { HandoffTree } = require('./sidebar');
 const { SearchView } = require('./searchView');
 
@@ -67,13 +72,43 @@ function activate(context) {
       },
       backup: { folder: user('backup.folder', ''), keep: user('backup.keep', 7) },
       stories: { branchPattern: c.get('stories.branchPattern', 'feature/{id}-{title}') },
+      decisions: { log: user('decisions.log', true) },
+      mcp: {
+        enabled: user('mcp.enabled', true),
+        tools: user('mcp.tools', {}),
+        maxResultChars: user('mcp.maxResultChars', 20000),
+        allowedProjects: user('mcp.allowedProjects', []),
+      },
+      prNotes: { sections: c.get('prNotes.sections', {}), maxChars: c.get('prNotes.maxChars', 6000), notesRef: c.get('prNotes.notesRef', 'carrycontext') },
+      audit: {
+        sources: user('audit.sources', ['claude', 'codex', 'gemini']),
+        includeStore: user('audit.includeStore', true),
+        includeBackups: user('audit.includeBackups', true),
+        maxFileMB: user('audit.maxFileMB', 256),
+      },
     });
   };
 
   /** User-only settings that this workspace tries to set (they are ignored). */
   const workspaceOverrides = () => {
     const c = vscode.workspace.getConfiguration('carrycontext');
-    return ['summarizer.provider', 'summarizer.model', 'summarizer.baseUrl', 'maxTranscriptChars', 'redact.enabled', 'redact.extraPatterns'].filter((key) => {
+    return [
+      'summarizer.provider',
+      'summarizer.model',
+      'summarizer.baseUrl',
+      'maxTranscriptChars',
+      'redact.enabled',
+      'redact.extraPatterns',
+      'decisions.log',
+      'mcp.enabled',
+      'mcp.tools',
+      'mcp.maxResultChars',
+      'mcp.allowedProjects',
+      'audit.sources',
+      'audit.includeStore',
+      'audit.includeBackups',
+      'audit.maxFileMB',
+    ].filter((key) => {
       const v = c.inspect(key);
       return v && (v.workspaceValue !== undefined || v.workspaceFolderValue !== undefined);
     });
@@ -295,6 +330,9 @@ function activate(context) {
         { label: '$(history) Restore From Backup…', detail: 'Put a daily backup back (what’s there now is backed up first)', command: 'carrycontext.restoreBackup' },
         { label: '$(clippy) Copy Resume Prompt', command: 'carrycontext.copyResumePrompt' },
         { label: '$(graph) Usage Report', detail: 'Tokens, models, active time and estimated cost, from the logs on this computer', command: 'carrycontext.usageReport' },
+        { label: '$(law) Show Decision Log', detail: 'Every decision recorded on this project, and whether the log is unchanged since written', command: 'carrycontext.showDecisions' },
+        { label: '$(git-pull-request) PR Description From Handoff…', detail: 'The goal, decisions and checks behind this branch, for a pull request or a git note', command: 'carrycontext.prDescription' },
+        { label: '$(shield) Check for Leaked Secrets…', detail: 'Look for keys and tokens in assistant chat logs and CarryContext files; nothing is changed', command: 'carrycontext.auditSecrets' },
         { label: '', kind: vscode.QuickPickItemKind.Separator },
         { label: '$(sparkle) Select Summarizer LLM…', detail: `Now: ${config().summarizer.provider}`, command: 'carrycontext.selectSummarizer' },
         { label: '$(key) Set API Key…', command: 'carrycontext.setApiKey' },
@@ -303,6 +341,7 @@ function activate(context) {
           detail: cwd() && hooksInstalled(cwd() || '') ? 'Installed' : 'Not installed',
           command: 'carrycontext.installClaudeHooks',
         },
+        { label: '$(server-process) Connect Assistants to the MCP Server…', detail: 'Let Claude, Gemini, Copilot or Codex read handoffs and decisions through tools', command: 'carrycontext.setupMcp' },
         { label: '$(layout-sidebar-left) Show CarryContext Panel', command: 'carrycontext.handoffs.focus' },
       ];
       const pick = await vscode.window.showQuickPick(actions, { placeHolder: 'CarryContext' });
@@ -321,6 +360,105 @@ function activate(context) {
       );
       const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: renderReport(summary, path.basename(dir)) });
       await vscode.commands.executeCommand('markdown.showPreview', doc.uri).then(undefined, () => vscode.window.showTextDocument(doc));
+    },
+
+    'carrycontext.showDecisions': async () => {
+      const dir = cwd();
+      if (!dir) return vscode.window.showWarningMessage('Open a folder first.');
+      await showMarkdown(renderLogs(dir));
+    },
+
+    // Read-only: the report opens as an unsaved tab and holds masked values only.
+    'carrycontext.auditSecrets': async () => {
+      const dir = cwd();
+      if (!dir) return vscode.window.showWarningMessage('Open a folder first.');
+      const scope = await vscode.window.showQuickPick(
+        [
+          { label: '$(folder) This project', detail: "This project's Claude Code, Codex and Gemini chats, .carrycontext and its backups", all: false },
+          { label: '$(globe) All projects on this computer', detail: 'Every chat those assistants keep in your home folder, and every CarryContext backup', all: true },
+        ],
+        { placeHolder: 'Where should CarryContext look for leaked secrets? Nothing is changed or sent anywhere.' },
+      );
+      if (!scope) return;
+      const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'CarryContext: checking for secrets', cancellable: true },
+        (progress, token) => {
+          let shown = 0;
+          return runAudit(dir, config(), {
+            all: scope.all,
+            isCancelled: () => token.isCancellationRequested,
+            onProgress: (done, total) => {
+              const pct = total ? Math.floor((done * 100) / total) : 100;
+              if (pct > shown) progress.report({ increment: pct - shown, message: `${done} of ${total} files` });
+              shown = Math.max(shown, pct);
+            },
+          });
+        },
+      );
+      await showMarkdown(renderAuditReport(result));
+      if (result.secrets.length) {
+        vscode.window.showWarningMessage(`CarryContext found ${result.secrets.length} secret${result.secrets.length === 1 ? '' : 's'} in ${result.occurrences} place${result.occurrences === 1 ? '' : 's'}. Rotate them first; the report says where they are.`);
+      }
+    },
+
+    'carrycontext.prDescription': async () => {
+      const dir = cwd();
+      if (!dir) return vscode.window.showWarningMessage('Open a folder first.');
+      let body;
+      try {
+        body = buildPrBody(dir, config());
+      } catch (e) {
+        return vscode.window.showWarningMessage(`CarryContext: ${e.message}`);
+      }
+      const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: body.text });
+      await vscode.window.showTextDocument(doc, { preview: true });
+      const action = await vscode.window.showInformationMessage(
+        `"Why these changes" for ${body.branch ? `\`${body.branch}\`` : 'this project'}${body.cut ? ', shortened to carrycontext.prNotes.maxChars' : ''}. Edit it in the tab if you like, then:`,
+        'Copy',
+        'Save as Git Note',
+      );
+      if (!action) return;
+      // Your edits are included, and checked for secrets again.
+      const text = sanitize(doc.getText(), { cwd: dir, redact: config().redact }).text;
+      if (action === 'Copy') {
+        await vscode.env.clipboard.writeText(text);
+        return vscode.window.showInformationMessage('Copied. Paste it into the pull request description.');
+      }
+      try {
+        const note = writeGitNote(dir, text, config().prNotes.notesRef);
+        const copy = await vscode.window.showInformationMessage(`Saved as a git note on ${note.commit} (${note.ref}). It stays on this computer until you push it.`, 'Copy Push Command');
+        if (copy) await vscode.env.clipboard.writeText(note.push);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CarryContext: ${e.message}`);
+      }
+    },
+
+    // Opt-in, per assistant. Files in git and Codex's shared config are never edited.
+    'carrycontext.setupMcp': async () => {
+      const dir = cwd();
+      if (!dir) return vscode.window.showWarningMessage('Open a folder first.');
+      if (!config().mcp.enabled) return vscode.window.showWarningMessage('The MCP server is turned off (carrycontext.mcp.enabled in your user settings).');
+      const pick = await vscode.window.showQuickPick(
+        clientStatus(dir).map((c) => ({ label: c.label, description: c.configured ? 'connected' : c.manual ? 'shows the entry to add yourself' : '', id: c.id, configured: c.configured })),
+        { placeHolder: "Connect which assistant? Its CarryContext tools only read this project's handoffs and decisions (and projects you allow)." },
+      );
+      if (!pick) return;
+      if (pick.configured) {
+        const off = await vscode.window.showInformationMessage(`${pick.label} already starts CarryContext's MCP server in this project.`, 'Disconnect');
+        if (off && removeClient(dir, pick.id)) vscode.window.showInformationMessage(`Disconnected ${pick.label}. Restart it to unload the tools.`);
+        return;
+      }
+      try {
+        const res = setupClient(dir, pick.id, { cliPath, nodePath: process.execPath });
+        if (res.status === 'manual') {
+          const doc = await vscode.workspace.openTextDocument({ language: res.snippet?.startsWith('{') ? 'json' : 'plaintext', content: res.snippet || '' });
+          await vscode.window.showTextDocument(doc, { preview: true });
+          return vscode.window.showInformationMessage(res.reason || 'Add this entry to the assistant\'s MCP configuration.');
+        }
+        vscode.window.showInformationMessage(`${pick.label}: ${res.status === 'unchanged' ? 'already set up in' : res.created ? 'created' : 'updated'} ${tildify(res.file || '')}. Restart it to load CarryContext's tools.`);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CarryContext: ${e.message}`);
+      }
     },
 
     'carrycontext.exportUsage': async () => {
@@ -652,7 +790,12 @@ function activate(context) {
     dailyBackup(dir);
     openRequestedFolders(dir);
     startChatIfAsked(dir);
-    // The extension path and Node path change on updates, so keep the hook script current.
+    // The extension path and Node path change on updates, so keep the MCP launcher and the hook script current.
+    try {
+      refreshLauncher(dir, cliPath, process.execPath);
+    } catch (e) {
+      output.appendLine(`[error] MCP launcher: ${e.message}`);
+    }
     if (hooksInstalled(dir)) {
       writeHookScript(dir, cliPath, process.execPath);
       updateHookSettings(dir, false); // e.g. adds the "compact" matcher to older installs
@@ -699,6 +842,12 @@ function activate(context) {
     }
   }
   refreshStatus();
+}
+
+/** Markdown in an unsaved tab, shown as a preview: nothing lands in the project unless you save it. */
+async function showMarkdown(content) {
+  const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content });
+  await vscode.commands.executeCommand('markdown.showPreview', doc.uri).then(undefined, () => vscode.window.showTextDocument(doc));
 }
 
 /** A message on one line, cut to `max` characters, for pickers. */

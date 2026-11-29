@@ -2,10 +2,10 @@
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-const { readJsonl, readHead, listFiles, mtime } = require('../core/util');
+const { readJsonl, readHead, listFiles, walkFiles, mtime } = require('../core/util');
 
-const projectsRoot = () =>
-  path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+const configRoot = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const projectsRoot = () => path.join(configRoot(), 'projects');
 
 // Claude Code stores transcripts in ~/.claude/projects/<cwd with non-alphanumerics replaced by '-'>/
 const encodeCwd = (cwd) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
@@ -34,6 +34,14 @@ function isOwnTranscript(cwd, file) {
   }
 }
 
+const realOr = (p) => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
 // Harness noise that is not part of the real conversation: command echoes, reminders,
 // background-task notices and "[Request interrupted by user]" markers.
 const NOISE = /^(<command-|<local-command-|<system-reminder>|<task-notification>|Caveat: The messages below|\[Request interrupted by user)/;
@@ -45,6 +53,15 @@ module.exports = {
   id: 'claude',
   label: 'Claude Code',
   isOwnTranscript,
+
+  // Transcripts, including sub-agents' (in a folder per session); with `all`, every project's
+  // and the prompt history shared by all of them.
+  auditFiles(cwd, { all = false } = {}) {
+    const match = (name) => name.endsWith('.jsonl');
+    if (all) return [...walkFiles(projectsRoot(), { match, maxDepth: 4 }), ...listFiles(configRoot(), (n) => n === 'history.jsonl')];
+    const dirs = [...new Set([cwd, realOr(cwd)])].map((c) => path.join(projectsRoot(), encodeCwd(c))).filter((d) => fs.existsSync(d));
+    return [...new Set(dirs.flatMap((d) => walkFiles(d, { match, maxDepth: 3 })))];
+  },
 
   async listSessions(cwd, { limit = Infinity } = {}) {
     const dir = projectDir(cwd);

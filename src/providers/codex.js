@@ -1,9 +1,10 @@
 // @ts-check
 const os = require('os');
 const path = require('path');
-const { readJsonl, readFirstLine, listFiles, mtime } = require('../core/util');
+const { readJsonl, readFirstLine, listFiles, walkFiles, mtime } = require('../core/util');
 
-const sessionsRoot = () => path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
+const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+const sessionsRoot = () => path.join(codexHome(), 'sessions');
 const LOOKBACK_DAYS = 7;
 
 // Codex stores rollouts in ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl; only scan recent days.
@@ -62,6 +63,14 @@ function attachResult(call, output) {
 module.exports = {
   id: 'codex',
   label: 'OpenAI Codex CLI',
+
+  // Every rollout, of any date (listSessions only looks at recent days); with `all`, every
+  // project's and the prompt history shared by all of them.
+  auditFiles(cwd, { all = false } = {}) {
+    const rollouts = walkFiles(sessionsRoot(), { match: (n) => n.startsWith('rollout-') && n.endsWith('.jsonl'), maxDepth: 4 });
+    if (all) return [...rollouts, ...listFiles(codexHome(), (n) => n === 'history.jsonl')];
+    return rollouts.filter((file) => path.resolve(sessionMeta(file)?.cwd || '') === path.resolve(cwd));
+  },
 
   async listSessions(cwd, { limit = Infinity } = {}) {
     return recentRollouts()

@@ -415,9 +415,10 @@ test('decision log accumulates across updates', async () => {
   fs.appendFileSync(file, JSON.stringify({ type: 'user', timestamp: 't2', message: { role: 'user', content: 'Always use pnpm instead of npm.' } }) + '\n');
   const res = await h.updateHandoff({ cwd, sessions: [claudeSession(file)], trigger: 't', config: config(), getApiKey: noKey });
   const log = h.SECTIONS && require('../src/core/summarize').parseSections(res.doc)['Key decisions'];
-  assert.equal(log.split('\n').length, 2);
+  assert.equal(log.split('\n').filter((l) => l.startsWith('- ')).length, 2);
   assert.match(log, /Don't commit secrets/);
   assert.match(log, /pnpm/);
+  assert.match(log, /_Decision log: 2 entries in `\.carrycontext\/decisions\.jsonl`, none changed since written\._$/);
 });
 
 test('resumePrompt points each provider at its own copy', () => {

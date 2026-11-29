@@ -68,6 +68,7 @@
  * @property {(cwd: string, opts?: {limit?: number}) => Promise<SessionRef[]>} [listSessions]  newest first, at most `limit`; omit for target-only providers
  * @property {(ref: SessionRef) => Promise<Message[]>} [readSession]
  * @property {(ref: SessionRef) => {title?: string, records: UsageRecord[]}} [readUsage]  token usage from local logs; omit if the provider doesn't log it
+ * @property {(cwd: string, opts?: {all?: boolean}) => string[]} [auditFiles]  every local file holding this provider's conversations, for the secret audit: this project's, or every project's with `all`
  * @property {HandoffTarget} [target]
  * @property {{terminal?: (prompt: string, quote: (s: string) => string) => string, vscodeCommand?: string}} [launch]
  */

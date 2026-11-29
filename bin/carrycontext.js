@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // @ts-check
 // CarryContext CLI. Claude Code hooks call it, and it also works on its own:
-//   carrycontext compact-all | sync | show | usage | prompt <provider> | hook claude --payload FILE
+//   carrycontext compact-all | sync | show | usage | prompt <provider> | decisions | pr-body | audit
+//                | mcp [setup|remove|status] | hook claude --payload FILE
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -13,6 +14,11 @@ const { getLlm, listLlms } = require('../src/llm');
 const { gitAvailable } = require('../src/core/git');
 const { hooksInstalled, installClaudeHooks } = require('../src/core/claudeHooks');
 const { usageSummary, renderReport, renderCsv } = require('../src/core/usage');
+const { listLogs, verifyLog, renderLogs, searchDecisions, countEntries } = require('../src/core/decisions');
+const { buildPrBody, writeGitNote } = require('../src/core/prnote');
+const { runAudit, renderAuditReport, auditJson } = require('../src/security/audit');
+const { setupClient, removeClient, clientStatus, listClients, launcherPath } = require('../src/mcp/clients');
+const { version } = require('../package.json');
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -105,6 +111,70 @@ async function main() {
     case 'prompt':
       console.log(resumePrompt(cwd, sub || 'claude'));
       break;
+    case 'decisions': {
+      // The append-only decision log. --verify exits 1 when any log was changed after it was written.
+      const branch = args.branch === undefined ? undefined : String(args.branch);
+      if (args.verify) {
+        const logs = listLogs(cwd).filter((l) => branch === undefined || l.branch === branch);
+        if (!logs.length) console.log('No decision log yet.');
+        let broken = 0;
+        for (const log of logs) {
+          const v = verifyLog(log.file);
+          if (!v.intact) broken++;
+          console.log(`${v.intact ? 'ok     ' : 'CHANGED'} ${log.branch || '(no branch)'}: ${v.intact ? `${countEntries(v.count)}, none changed since written` : v.problem?.reason}`);
+        }
+        if (broken) process.exitCode = 1;
+      } else if (args.json) {
+        console.log(JSON.stringify(searchDecisions(cwd, { query: typeof args.query === 'string' ? args.query : '', branch, limit: 10000 }), null, 2));
+      } else {
+        process.stdout.write(renderLogs(cwd, { branch }));
+      }
+      break;
+    }
+    case 'pr-body': {
+      // "Why these changes" for a pull request, from the handoff. Never posts or pushes anything.
+      const body = buildPrBody(cwd, config, args.branch ? { branch: String(args.branch) } : {});
+      if (args['git-note']) {
+        const note = writeGitNote(cwd, body.text, config.prNotes.notesRef);
+        console.error(`Saved as a git note on ${note.commit} in ${note.ref}. It stays on this computer until you run: ${note.push}`);
+      }
+      process.stdout.write(body.text);
+      break;
+    }
+    case 'audit': {
+      // Secrets in assistant logs and CarryContext's files. Read-only; exits 1 when any are found.
+      const result = await runAudit(cwd, config, { all: Boolean(args.all) });
+      process.stdout.write(args.json ? `${auditJson(result)}\n` : renderAuditReport(result));
+      if (result.secrets.length) process.exitCode = 1;
+      break;
+    }
+    case 'mcp': {
+      if (sub === 'setup' || sub === 'remove') {
+        const id = args._[2];
+        if (!id) throw new Error(`mcp ${sub} needs an assistant: ${listClients().map((c) => c.id).join(', ')}`);
+        if (sub === 'remove') {
+          console.log(removeClient(cwd, id) ? `Removed CarryContext from ${id}'s MCP servers.` : `No CarryContext entry for ${id} to remove (files in git are never edited).`);
+          break;
+        }
+        const res = setupClient(cwd, id, { cliPath: __filename, nodePath: process.execPath });
+        if (res.status === 'manual') console.log(`${res.reason}\n\n${res.snippet}`);
+        else console.log(res.status === 'unchanged' ? `${path.relative(cwd, res.file || '')} already starts CarryContext's MCP server.` : `${res.created ? 'Created' : 'Updated'} ${path.relative(cwd, res.file || '')}. Restart ${id} to load the server.`);
+        break;
+      }
+      if (sub === 'status') {
+        console.log(`MCP server: ${config.mcp.enabled ? 'on' : 'off (carrycontext.mcp.enabled)'} · launcher ${fs.existsSync(launcherPath(cwd)) ? 'written' : 'not written yet'} · other projects allowed: ${config.mcp.allowedProjects.length}`);
+        for (const c of clientStatus(cwd)) console.log(`  ${c.id.padEnd(8)} ${c.manual ? 'add by hand (see: carrycontext mcp setup ' + c.id + ')' : c.configured ? 'connected' : 'not connected'}`);
+        break;
+      }
+      if (sub) throw new Error(`Unknown mcp command "${sub}"`);
+      // The server itself. stdout is the protocol channel, so anything else printed goes to stderr.
+      console.log = console.error;
+      if (!config.mcp.enabled) throw new Error('the MCP server is turned off (carrycontext.mcp.enabled is false)');
+      const { serveStdio } = require('../src/mcp/protocol');
+      const { createServer } = require('../src/mcp/server');
+      await serveStdio(createServer({ cwd, version }));
+      break;
+    }
     case 'usage': {
       // From the logs on this computer only; nothing is sent anywhere.
       const summary = await usageSummary(cwd, config);
@@ -139,6 +209,16 @@ async function main() {
   show                 print the current handoff
   usage [--csv]        tokens, models, active time and estimated cost by branch, session and question
   prompt <provider>    print a prompt that tells <provider> to resume from the handoff
+  decisions [--branch B] [--verify] [--json]
+                       the append-only decision log; --verify exits 1 if it was changed
+  pr-body [--branch B] [--git-note]
+                       "why these changes" for a pull request; --git-note also saves it as a git note
+  audit [--all] [--json]
+                       look for secrets in assistant logs and CarryContext files (exits 1 if found)
+  mcp                  run the MCP server for this project (assistants start it)
+  mcp setup|remove <assistant>
+                       connect or disconnect claude, gemini, vscode or codex
+  mcp status           which assistants are connected
   start-story --id ID --title T [--base B] [--branch NAME] [--no-fetch] [--dry-run]
                        start a story on its own branch, in its own folder (git worktree)
   hook claude          used by Claude Code hooks (reads --payload FILE)`);

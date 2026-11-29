@@ -202,3 +202,16 @@ test('the CLI warns when a project tries to set user-only settings', () => {
   const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'carrycontext.js'), 'show', '--cwd', cwd], { encoding: 'utf8', env: process.env });
   assert.match(r.stderr, /ignored summarizer in \.carrycontext\/config\.json/);
 });
+
+test('a secret in the first prompt never reaches a handoff file name or the index of them', async () => {
+  const cwd = env.project();
+  const key = FAKE_SECRETS['anthropic-key'];
+  const file = writeSession(cwd, 'named', [{ role: 'user', text: `key ${key} please` }, { role: 'assistant', text: 'ok' }]);
+  const res = await h.updateHandoff({ cwd, sessions: [session(file)], trigger: 't', config: DEFAULTS, getApiKey: async () => undefined });
+  const lower = key.toLowerCase().slice(0, 20);
+  assert.match(path.basename(res.sessionFile), /^claude-key-redacted-anthropic-key-please--/);
+  for (const f of allFiles(cwd)) {
+    assert.ok(!f.toLowerCase().includes(lower), `secret in the file name ${path.relative(cwd, f)}`);
+    assert.ok(!read(f).toLowerCase().includes(lower), `secret in ${path.relative(cwd, f)}`);
+  }
+});

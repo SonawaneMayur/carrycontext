@@ -67,3 +67,24 @@ test('registerSanitizer adds a step to the pipeline', () => {
   assert.equal(r.text, 'a [HIDDEN] here');
   assert.equal(r.found.shout, 1);
 });
+
+test('findSecrets reports exactly what redactSecrets removes, with the raw value for in-memory checks', () => {
+  const { findSecrets, maskSecret } = require('../src/security/secrets');
+  for (const [id, secret] of Object.entries(FAKE_SECRETS)) {
+    const text = `before ${secret} after`;
+    const hits = findSecrets(text);
+    assert.deepEqual(hits.map((h) => h.id), [id]);
+    assert.equal(hits[0].value, secret);
+    assert.equal(hits[0].index, 7);
+    assert.equal(Object.values(redactSecrets(text).found).reduce((a, b) => a + b, 0), hits.length);
+    assert.ok(!maskSecret(hits[0]).includes(secret.slice(5)), `${id} mask shows too much`);
+  }
+  const generic = findSecrets('DB_PASSWORD="hunter2hunter2" postgres://admin:s3cretpass@db/app password: ${X}');
+  assert.deepEqual(generic.map((h) => [h.id, h.value, h.generic, maskSecret(h)]), [
+    ['url-credentials', 's3cretpass', true, '••••(10 chars)'],
+    ['secret-assignment', 'hunter2hunter2', true, '••••(14 chars)'],
+  ]);
+  assert.deepEqual(findSecrets('Set the token in your shell before running.'), []);
+  assert.deepEqual(findSecrets('id ACME-1234567890', ['ACME-\\d{10}']).map((h) => [h.id, h.generic]), [['custom-1', true]]);
+  assert.equal(maskSecret({ value: 'short', generic: false }), '••••(5 chars)');
+});

@@ -82,3 +82,45 @@ test('manifest: every user-only setting is machine-scoped, and only those', () =
   }
   for (const key of USER_ONLY) assert.ok(Object.keys(props).some((k) => k.startsWith(`carrycontext.${key}`)), `${key} has no VS Code setting`);
 });
+
+test('a project cannot change the decision log, MCP access or the secret audit; prNotes it can', () => {
+  const cwd = env.project();
+  writeJson(projectConfig(cwd), {
+    decisions: { log: false },
+    mcp: { enabled: true, allowedProjects: ['/'], tools: { get_handoff: true } },
+    audit: { sources: [], includeStore: false },
+    prNotes: { maxChars: 1000 },
+  });
+  const c = loadConfig(cwd);
+  assert.equal(c.decisions.log, true);
+  assert.deepEqual(c.mcp.allowedProjects, []);
+  assert.deepEqual(c.audit, DEFAULTS.audit);
+  assert.equal(c.prNotes.maxChars, 1000);
+  assert.deepEqual(ignoredProjectSettings(cwd).sort(), ['audit', 'decisions', 'mcp']);
+});
+
+test('normalizeConfig keeps the new settings in safe shapes and ranges', () => {
+  const c = normalizeConfig({
+    mcp: { enabled: 'yes', tools: { get_handoff: false, 'Bad-Name': false, list_projects: 'no' }, maxResultChars: 5, allowedProjects: [' /a ', '/a', '', 7, '/b'] },
+    prNotes: { sections: { goal: false, nextSteps: 'no', extra: true }, maxChars: 1e9, notesRef: 'a/b' },
+    audit: { sources: 'claude', includeBackups: false, maxFileMB: 0 },
+    decisions: { log: 0 },
+  });
+  assert.equal(c.mcp.enabled, true, 'only false turns it off');
+  assert.deepEqual(c.mcp.tools, { get_handoff: false });
+  assert.equal(c.mcp.maxResultChars, 1000);
+  assert.deepEqual(c.mcp.allowedProjects, ['/a', '/b']);
+  assert.deepEqual(c.prNotes.sections, { goal: false, decisions: true, verification: true, nextSteps: true });
+  assert.equal(c.prNotes.maxChars, 60000);
+  assert.equal(c.prNotes.notesRef, 'carrycontext');
+  assert.deepEqual(c.audit, { sources: DEFAULTS.audit.sources, includeStore: true, includeBackups: false, maxFileMB: 1 });
+  assert.equal(c.decisions.log, true);
+  assert.equal(normalizeConfig({ mcp: { tools: [true] } }).mcp.tools.constructor, Object);
+});
+
+test('manifest: every MCP tool has a switch in the settings', () => {
+  const { listTools } = require('../src/mcp/tools');
+  const switches = pkg.contributes.configuration.properties['carrycontext.mcp.tools'];
+  for (const t of listTools()) assert.ok(t.name in switches.properties, `carrycontext.mcp.tools.${t.name} is missing from package.json`);
+  assert.deepEqual(Object.keys(switches.default), Object.keys(switches.properties));
+});
