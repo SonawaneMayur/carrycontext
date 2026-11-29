@@ -4,6 +4,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-29
+
 ### Added
 
 - **Append-only decision log.** Every decision a handoff records also goes into `decisions.jsonl` beside that branch's handoff, one JSON line each, never rewritten. Each entry holds the SHA-256 of the one before, so an entry changed, removed or moved afterwards shows up: the handoff's Key decisions section says whether the log is intact, and `carrycontext decisions --verify` exits 1 when it isn't. Decisions already in a handoff are imported once. **Show Decision Log** and `carrycontext decisions [--branch] [--json]` show it. Off with `carrycontext.decisions.log` (user setting only).
@@ -239,7 +241,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 - First release: Compact All, Claude Code hooks (PreCompact, SessionEnd, SessionStart), `/compact-all` command, named handoffs, sidebar panel, status bar menu, Switch To Provider for Claude Code, Codex, Gemini CLI, Copilot and Cursor, optional LLM summarizers (Anthropic, OpenAI, Gemini, Ollama, OpenAI-compatible).
 
-[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.7.3...v0.8.0
