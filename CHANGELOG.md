@@ -4,6 +4,11 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Getting Started walkthrough** in VS Code (**CarryContext: Getting Started**, the status bar menu, or Help → Welcome): eight steps, each with a short page and buttons that run the feature, ticked off as you use them.
+- **Cheat sheet** ([docs/CHEATSHEET.md](docs/CHEATSHEET.md)): every feature with its command and CLI, the settings (which are user-only), and what CarryContext reads, writes, runs and sends, for security reviews. A test fails if a command is missing from it, or if a walkthrough button names a command that doesn't exist.
+
 ## [0.11.0] - 2026-11-29
 
 ### Added

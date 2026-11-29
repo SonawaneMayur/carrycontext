@@ -343,12 +343,17 @@ function activate(context) {
         },
         { label: '$(server-process) Connect Assistants to the MCP Server…', detail: 'Let Claude, Gemini, Copilot or Codex read handoffs and decisions through tools', command: 'carrycontext.setupMcp' },
         { label: '$(layout-sidebar-left) Show CarryContext Panel', command: 'carrycontext.handoffs.focus' },
+        { label: '$(book) Getting Started', detail: 'Every feature, step by step, with a button to try each', command: 'carrycontext.gettingStarted' },
       ];
       const pick = await vscode.window.showQuickPick(actions, { placeHolder: 'CarryContext' });
       if (pick?.command) await vscode.commands.executeCommand(pick.command);
     },
 
     'carrycontext.refreshView': () => refreshStatus(),
+
+    // The walkthrough in package.json (contributes.walkthroughs), under Help → Welcome too.
+    'carrycontext.gettingStarted': () =>
+      vscode.commands.executeCommand('workbench.action.openWalkthrough', `${context.extension.id}#carrycontext.gettingStarted`, false),
 
     // Usage comes from the assistants' logs on this computer; nothing is sent anywhere. The
     // report opens as an unsaved tab, so nothing lands in the project unless you save it.

@@ -11,6 +11,8 @@ By **[Mayur Sonawane](https://github.com/SonawaneMayur)** · [GitHub repo](https
 
 Compact your AI coding sessions into one portable `handoff.md`, then pick up the work in a new session or in another provider's assistant (Claude Code, Codex, Gemini CLI, Copilot, Cursor, or any chat via the clipboard).
 
+**Every feature on one page: [the cheat sheet](docs/CHEATSHEET.md).** In VS Code, **CarryContext: Getting Started** walks through each one with a button to try it.
+
 ![CarryContext in 7 steps: Claude Code finds a failing test, /compact writes a fact-checked handoff, Copilot picks it up and fixes the bug, and each branch keeps its own handoff](https://raw.githubusercontent.com/SonawaneMayur/carrycontext/main/docs/media/demo.gif)
 
 ## Install
@@ -45,6 +47,7 @@ To package it: `npx @vscode/vsce package`, then install the `.vsix` file.
 | **Select Summarizer LLM… / Set API Key…** | Choose which LLM writes the handoff (or none) |
 | **Find Handoff…** | Search saved handoffs by title, branch, description or any text inside them (also the 🔍 at the top of the panel) |
 | **Copy Resume Prompt** | Copies a prompt that tells any assistant to read the handoff and continue |
+| **Getting Started** | A step-by-step walkthrough of every feature, with a button to try each (also under Help → Welcome) |
 | **Show Decision Log** | Every decision recorded on this project, by branch, and whether the log is unchanged since written (see [Decision log](#decision-log)) |
 | **PR Description From Handoff…** | The goal, decisions and checks behind this branch, to paste into a pull request or save as a git note (see [PR descriptions](#pr-descriptions-from-the-handoff)) |
 | **Check for Leaked Secrets…** | Look for keys, tokens and passwords in assistant chat logs and CarryContext files; read-only (see [Secret audit](#secret-audit)) |

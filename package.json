@@ -205,6 +205,11 @@
         "command": "carrycontext.setupMcp",
         "title": "Connect Assistants to the MCP Server…",
         "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.gettingStarted",
+        "title": "Getting Started",
+        "category": "CarryContext"
       }
     ],
     "configuration": {
@@ -643,6 +648,107 @@
           "when": "carrycontext.currentBranchOnly"
         }
       ]
-    }
+    },
+    "walkthroughs": [
+      {
+        "id": "carrycontext.gettingStarted",
+        "title": "Get started with CarryContext",
+        "description": "Carry what an AI session knew into the next one, in any assistant: handoffs, decisions, MCP tools, PR descriptions and a secret check.",
+        "steps": [
+          {
+            "id": "handoff",
+            "title": "Save your first handoff",
+            "description": "Build a handoff from this folder's newest Claude Code, Codex and Gemini chats, so the next session starts where this one stopped.\n[Compact All](command:carrycontext.compactAll)\nKeep it current automatically in Claude Code:\n[Install Claude Code Hooks](command:carrycontext.installClaudeHooks)",
+            "media": {
+              "markdown": "media/walkthrough/1-handoff.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.compactAll",
+              "onCommand:carrycontext.installClaudeHooks"
+            ]
+          },
+          {
+            "id": "switch",
+            "title": "Continue in another assistant",
+            "description": "Hand the work to Codex, Gemini, Copilot, Cursor or Claude, with a prompt to resume.\n[Switch To Provider…](command:carrycontext.switchProvider)\n[Copy Resume Prompt](command:carrycontext.copyResumePrompt)",
+            "media": {
+              "markdown": "media/walkthrough/2-switch.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.switchProvider",
+              "onCommand:carrycontext.copyResumePrompt"
+            ]
+          },
+          {
+            "id": "find",
+            "title": "Find anything from earlier sessions",
+            "description": "Search every chat and handoff as you type, typos and all.\n[Show the CarryContext Panel](command:carrycontext.handoffs.focus)\n[Find Handoff…](command:carrycontext.openHandoff)",
+            "media": {
+              "markdown": "media/walkthrough/3-find.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.handoffs.focus",
+              "onCommand:carrycontext.openHandoff"
+            ]
+          },
+          {
+            "id": "decisions",
+            "title": "Decisions that can't be quietly rewritten",
+            "description": "Every decision is kept in an append-only log that shows when one was changed afterwards.\n[Show Decision Log](command:carrycontext.showDecisions)",
+            "media": {
+              "markdown": "media/walkthrough/4-decisions.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.showDecisions"
+            ]
+          },
+          {
+            "id": "mcp",
+            "title": "Let assistants fetch context through MCP",
+            "description": "Give Claude Code, Gemini CLI, Copilot or Codex read-only tools for handoffs and decisions.\n[Connect Assistants to the MCP Server…](command:carrycontext.setupMcp)",
+            "media": {
+              "markdown": "media/walkthrough/5-mcp.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.setupMcp"
+            ]
+          },
+          {
+            "id": "pr",
+            "title": "Explain the why in your pull requests",
+            "description": "Turn the branch's goal, decisions and checks into a pull request description or a git note.\n[PR Description From Handoff…](command:carrycontext.prDescription)",
+            "media": {
+              "markdown": "media/walkthrough/6-pr.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.prDescription"
+            ]
+          },
+          {
+            "id": "secrets",
+            "title": "Check for leaked secrets",
+            "description": "Find keys and tokens in assistant chat logs and CarryContext files. Read-only.\n[Check for Leaked Secrets…](command:carrycontext.auditSecrets)",
+            "media": {
+              "markdown": "media/walkthrough/7-secrets.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.auditSecrets"
+            ]
+          },
+          {
+            "id": "more",
+            "title": "Choose who writes handoffs, and more",
+            "description": "Use the free built-in summary, an on-device model, or an LLM of your choice.\n[Select Summarizer LLM…](command:carrycontext.selectSummarizer)\n[Open CarryContext Settings](command:workbench.action.openSettings?%5B%22carrycontext%22%5D)",
+            "media": {
+              "markdown": "media/walkthrough/8-more.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.selectSummarizer",
+              "onSettingChanged:carrycontext.summarizer.provider"
+            ]
+          }
+        ]
+      }
+    ]
   }
 }
