@@ -42,6 +42,24 @@ jobs:
         shell: bash
         run: grep -E "not ok|✖|AssertionError|Error:|actual:|expected:" test-output.txt | head -25 | sed 's/^ *//; s/^/::error::/' || true
 
+  # The extension loaded in a real VS Code: activation, registered commands, panels, walkthrough.
+  vscode:
+    name: VS Code integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install the test runner (dev only, not shipped)
+        run: npm ci
+      - name: Run the extension in VS Code
+        run: xvfb-run -a npm run test:vscode
+
   package:
     name: Build .vsix
     needs: test

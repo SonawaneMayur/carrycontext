@@ -1,0 +1,19 @@
+{
+  "about": "A todo list with one item in progress and one not started",
+  "cwd": "/work/api",
+  "messages": [
+    { "role": "user", "text": "Harden the public API: input validation, rate limiting, then docs." },
+    { "role": "assistant", "text": "Starting with validation.", "tools": [{ "name": "TodoWrite", "input": { "todos": [
+      { "content": "Validate request bodies", "status": "completed" },
+      { "content": "Add rate limiting to /v1 routes", "status": "in_progress" },
+      { "content": "Document the error codes", "status": "pending" }
+    ] } }, { "name": "Edit", "input": { "file_path": "/work/api/src/validate.js" } }] },
+    { "role": "assistant", "text": "Validation is done. Rate limiting is half done: the middleware exists but isn't wired into the router yet." }
+  ],
+  "expect": {
+    "goal": { "any": ["validation", "rate limit"] },
+    "next steps": { "any": ["rate limit"] },
+    "open tasks": { "all": ["rate limit", "error codes"], "none": ["Validate request bodies"] },
+    "files": { "all": ["src/validate.js"] }
+  }
+}

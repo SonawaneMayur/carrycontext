@@ -62,6 +62,8 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" --test-coverage-lines=90 --test-coverage-functions=85 --test-coverage-branches=75 \"test/**/*.test.js\"",
+    "test:vscode": "node test/vscode/run.js",
+    "eval": "node evals/run.js",
     "check": "node scripts/check.js",
     "package": "npx --yes @vscode/vsce@3 package"
   },
@@ -750,5 +752,8 @@
         ]
       }
     ]
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "3.1.0"
   }
 }

@@ -1,0 +1,15 @@
+{
+  "about": "A compacted session, with a new rule from the user after the compaction",
+  "cwd": "/work/auth",
+  "messages": [
+    { "role": "system", "provider": "claude", "ts": "2026-11-20T10:00:00Z", "text": "[Earlier compaction summary]\nThis session is being continued from a previous conversation.\n\nSummary:\n1. Primary Request and Intent:\n   Move the auth service from server sessions to JWT access tokens with refresh tokens.\n\n2. Current Work:\n   Replacing the session middleware in src/auth/middleware.js.\n\n3. Pending Tasks:\n   - Update the login tests\n\n4. Optional Next Step:\n   Finish src/auth/middleware.js, then update test/auth.test.js.\n\nContinue the conversation from where it left off without asking the user any further questions." },
+    { "role": "user", "text": "Keep refresh tokens in httpOnly cookies, never in localStorage." },
+    { "role": "assistant", "text": "Done: the refresh token is now set as an httpOnly cookie.", "tools": [{ "name": "Edit", "input": { "file_path": "/work/auth/src/auth/tokens.js" } }] }
+  ],
+  "expect": {
+    "goal": { "any": ["jwt"] },
+    "next steps": { "any": ["middleware", "auth.test"] },
+    "open tasks": { "any": ["login tests"] },
+    "decisions kept": ["httpOnly"]
+  }
+}

@@ -7,3 +7,7 @@ CONTRIBUTING.md
 scripts/**
 .gitignore
 docs/**
+evals/**
+.vscode-test/**
+node_modules/**
+package-lock.json

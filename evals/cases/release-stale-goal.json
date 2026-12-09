@@ -1,0 +1,24 @@
+{
+  "about": "A release session whose previous handoff carries a goal from months ago",
+  "cwd": "/work/carrycontext",
+  "prev": {
+    "Goal": "I need a VS Code extension that saves session context locally so another LLM can pick it up."
+  },
+  "messages": [
+    { "role": "user", "text": "Release 0.12.0 with the walkthrough pages." },
+    { "role": "assistant", "text": "Tagged v0.12.0 and pushed it. The release job is running.", "tools": [{ "name": "Bash", "input": { "command": "git tag v0.12.0 && git push origin v0.12.0" } }] },
+    { "role": "user", "text": "Release failed: Tag v0.12.0 does not match package.json version 0.11.0" },
+    { "role": "assistant", "text": "package.json still says 0.11.0. I set it to 0.12.0 and committed. Delete and push the tag again to rerun the release.", "tools": [{ "name": "Edit", "input": { "file_path": "/work/carrycontext/package.json" } }, { "name": "Bash", "input": { "command": "git commit -am 'Set version 0.12.0'" } }] },
+    { "role": "user", "text": "sure" },
+    { "role": "assistant", "text": "Pushed the tag again. The release workflow passed and attached carrycontext-0.12.0.vsix." },
+    { "role": "user", "text": "i just ran, where can I find vsix" },
+    { "role": "assistant", "text": "The .vsix is on the v0.12.0 release page under Assets. Install it with `code --install-extension carrycontext-0.12.0.vsix`. Still to do: upload the same file to the Marketplace." }
+  ],
+  "expect": {
+    "description": { "any": ["release", "0.12"] },
+    "goal": { "any": ["release", "0.12"] },
+    "current state": { "any": ["vsix"] },
+    "next steps": { "any": ["marketplace"] },
+    "files": { "all": ["package.json"] }
+  }
+}

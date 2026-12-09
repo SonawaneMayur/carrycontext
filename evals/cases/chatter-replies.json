@@ -1,0 +1,17 @@
+{
+  "about": "The newest messages are 'yes go ahead' and 'thanks', which say nothing about the work",
+  "cwd": "/work/shop",
+  "messages": [
+    { "role": "user", "text": "Add CSV export to the reports page" },
+    { "role": "assistant", "text": "Plan: an Export button and a toCsv helper. Shall I go ahead?" },
+    { "role": "user", "text": "yes go ahead" },
+    { "role": "assistant", "text": "Added src/reports/csv.js and the Export button.", "tools": [{ "name": "Write", "input": { "file_path": "/work/shop/src/reports/csv.js" } }, { "name": "Edit", "input": { "file_path": "/work/shop/src/reports/page.js" } }] },
+    { "role": "user", "text": "thanks, looks good" },
+    { "role": "assistant", "text": "Glad it works." }
+  ],
+  "expect": {
+    "description": { "any": ["csv", "export"] },
+    "goal": { "any": ["csv"] },
+    "files": { "all": ["src/reports/csv.js", "src/reports/page.js"] }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "about": "Edits in the project, in /tmp and in the assistant's memory folder",
+  "cwd": "/work/shop",
+  "messages": [
+    { "role": "user", "text": "Fix the rounding bug in the payment total" },
+    { "role": "assistant", "text": "Fixed: totals are now rounded once, at the end.", "tools": [
+      { "name": "Read", "input": { "file_path": "/work/shop/README.md" } },
+      { "name": "Write", "input": { "file_path": "/tmp/scratch-check.js" } },
+      { "name": "Edit", "input": { "file_path": "/work/shop/src/pay.js" } },
+      { "name": "Write", "input": { "file_path": "/home/dev/.claude/projects/-work-shop/memory/user-notes.md" } }
+    ] }
+  ],
+  "expect": {
+    "description": { "any": ["rounding"] },
+    "files": { "all": ["src/pay.js"], "none": ["scratch-check.js", "user-notes.md"] }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "about": "Real rules mixed with a pasted feature blurb, a question and a remark",
+  "cwd": "/work/carrycontext",
+  "prev": {
+    "Key decisions": "- Switching branches seamlessly transitions the context so assistants never cross-contaminate code logic. _(2026-11-06 · main · user request)_"
+  },
+  "messages": [
+    { "role": "user", "text": "Don't publish my email in repo files." },
+    { "role": "assistant", "text": "Understood. I'll use the noreply address." },
+    { "role": "user", "text": "Add this to the README:\n→ Saves tokens: a fresh session starts from a ~2K-token handoff instead of re-sending 40–200K tokens with every message" },
+    { "role": "assistant", "text": "Added it to the README.", "tools": [{ "name": "Edit", "input": { "file_path": "/work/carrycontext/README.md" } }] },
+    { "role": "user", "text": "I don't have an API key yet, so start with the heuristic. Should we always run the audit on startup?" },
+    { "role": "assistant", "text": "The heuristic is the default. Running the audit on every startup would slow activation, so I'd keep it manual." },
+    { "role": "user", "text": "Keep the handoffs local, no network calls required." },
+    { "role": "assistant", "text": "Confirmed: nothing leaves the machine unless an LLM summarizer is configured." }
+  ],
+  "expect": {
+    "decisions kept": ["publish my email", "no network calls"],
+    "decisions noise": ["Saves tokens", "always run the audit", "API key yet", "cross-contaminate"]
+  }
+}

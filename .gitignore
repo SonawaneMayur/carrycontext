@@ -1,6 +1,9 @@
 node_modules/
+.vscode-test/
 *.vsix
 .DS_Store
 .carrycontext/
+# Eval cases made from your own sessions: real transcripts hold private text
+evals/cases.local/
 # Claude Code's per-user files: hook settings, and the handoff copy CarryContext writes there
 .claude/

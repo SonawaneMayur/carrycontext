@@ -6,7 +6,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
-const dirs = ['bin', 'src', 'test', 'scripts'];
+const dirs = ['bin', 'src', 'test', 'scripts', 'evals'];
 
 function jsFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

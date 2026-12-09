@@ -1,0 +1,64 @@
+{
+  "heuristic": {
+    "checks": {
+      "description": {
+        "passed": 3,
+        "total": 4
+      },
+      "goal": {
+        "passed": 3,
+        "total": 4
+      },
+      "files": {
+        "passed": 5,
+        "total": 5
+      },
+      "size": {
+        "passed": 8,
+        "total": 8
+      },
+      "next steps": {
+        "passed": 2,
+        "total": 4
+      },
+      "open tasks": {
+        "passed": 2,
+        "total": 2
+      },
+      "decisions kept": {
+        "passed": 2,
+        "total": 2
+      },
+      "decisions noise": {
+        "passed": 0,
+        "total": 1
+      },
+      "current state": {
+        "passed": 2,
+        "total": 2
+      },
+      "no secrets": {
+        "passed": 1,
+        "total": 1
+      }
+    },
+    "cases": {
+      "chatter-replies": [],
+      "codex-tools": [
+        "next steps"
+      ],
+      "compaction": [],
+      "decision-noise": [
+        "decisions noise"
+      ],
+      "files-scope": [],
+      "release-stale-goal": [
+        "description",
+        "goal",
+        "next steps"
+      ],
+      "secrets": [],
+      "todo-in-progress": []
+    }
+  }
+}
