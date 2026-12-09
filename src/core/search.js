@@ -133,7 +133,8 @@ function storeFiles(cwd) {
     }
     for (const e of entries) {
       const full = path.join(dir, e.name);
-      if (e.isDirectory() && depth < MAX_STORE_DEPTH) walk(full, depth + 1);
+      // graph/: the lineage graph and its snapshot, records rather than text to search.
+      if (e.isDirectory() && depth < MAX_STORE_DEPTH && !(depth === 0 && e.name === 'graph')) walk(full, depth + 1);
       else if (e.isFile() && STORE_EXTENSIONS.has(path.extname(e.name))) out.push(full);
     }
   };

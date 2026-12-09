@@ -10,7 +10,7 @@ const { storeDir } = require('./config');
 const { mainFolder } = require('./git');
 
 /** What a backup holds, inside a store. */
-const PARTS = ['branches', 'handoffs', 'usage.json', 'decisions.jsonl'];
+const PARTS = ['branches', 'handoffs', 'usage.json', 'decisions.jsonl', 'graph'];
 // Folders that sync to the cloud: a backup there would upload conversation summaries.
 const SYNCED = /[\\/](Library[\\/]Mobile Documents|Library[\\/]CloudStorage|Dropbox|OneDrive[^\\/]*|Google ?Drive|iCloud Drive)([\\/]|$)/i;
 const NAME = /^\d{4}-\d\d-\d\d[\w-]*$/;

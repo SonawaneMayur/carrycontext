@@ -11,8 +11,8 @@ const { dataDir, storeDir } = require('./config');
 const { writeFile, readText, readJson, mtime, upsertManagedBlock, rel } = require('./util');
 const { sanitize } = require('./sanitize');
 const { redactSecrets } = require('../security/secrets');
-const { listSaved, catalog, pruneHistory } = require('./catalog');
-const { SECTIONS, parseSections, heuristicSections, compactionSummary, llmSections, shortText, mergeDecisions } = require('./summarize');
+const { listSaved, catalog, pruneHistory, MOVED_SESSION } = require('./catalog');
+const { SECTIONS, parseSections, heuristicSections, compactionSummary, llmSections, shortText, mergeDecisions, extractFacts } = require('./summarize');
 const { verifyClaims, countClaims, renderClaims, summaryLine } = require('./claims');
 const {
   currentBranch,
@@ -37,10 +37,13 @@ const { backup, now, PARTS } = require('./backup');
 const { recordDecisions } = require('./decisions');
 const { getProvider, listProviders } = require('../providers');
 const { getLlm } = require('../llm');
+const { openGraph } = require('./graph/store');
+const { headerTag, topicTags, formatTopics, projectPath } = require('./graph/tags');
+const { recordSessions, recordHandoff, lineageOf, renderLineage, resumeLine } = require('./graph/lineage');
 
-const RENDER_ORDER = ['Goal', 'Background', 'Current state', 'Other recent sessions', 'Verification', 'Recent requests', 'Key decisions', 'Files & code', 'Repository state', 'Commands run', 'Open tasks', 'Next steps', 'Side questions', 'Gotchas'];
+const RENDER_ORDER = ['Goal', 'Background', 'Current state', 'Other recent sessions', 'Lineage', 'Verification', 'Recent requests', 'Key decisions', 'Files & code', 'Repository state', 'Commands run', 'Open tasks', 'Next steps', 'Side questions', 'Gotchas'];
 const SIDE_QUESTIONS_KEPT = 5;
-const MOVED = 'Moved question'; // session name of a question moved out of its chat
+const MOVED = MOVED_SESSION; // session name of a question moved out of its chat
 
 /**
  * Where everything lives. The active handoff, state, inbox and hooks belong to this folder (its
@@ -254,11 +257,14 @@ async function updateHandoff({ cwd, sessions, trigger, config, getApiKey }) {
   if (!sessions.length) throw new Error('No sessions found for this workspace.');
   const messages = [];
   const sources = [];
+  /** @type {{ref: import('../providers/types').SessionRef, messages: import('../providers/types').Message[]}[]} */
+  const read = [];
   const before = loadState(cwd);
   for (const { adapter, ref } of sessions) {
     const msgs = withoutMoved(before, ref, await adapter.readSession(ref));
     messages.push(...msgs);
     sources.push({ provider: ref.provider, id: ref.id, messages: msgs.length });
+    read.push({ ref, messages: msgs });
   }
   if (sessions.length > 1) messages.sort((a, b) => (a.ts && b.ts ? a.ts.localeCompare(b.ts) : 0));
 
@@ -269,18 +275,22 @@ async function updateHandoff({ cwd, sessions, trigger, config, getApiKey }) {
   /** @type {Map<string | null, import('../providers/types').Message[]>} */
   const groups = new Map();
   const branchOf = current ? branchAt(cwd) : () => undefined;
-  for (const m of messages) {
-    // Messages without a branch (Gemini CLI records none) belong to the branch checked out when
-    // they were sent, so a conversation saved after a switch stays with the branch it was on.
+  // Messages without a branch (Gemini CLI records none) belong to the branch checked out when
+  // they were sent, so a conversation saved after a switch stays with the branch it was on.
+  const branchFor = (m) => {
     const at = Date.parse(m.ts || '');
-    const branch = current ? m.branch || (at ? branchOf(at) : undefined) || current : null;
+    return current ? m.branch || (at ? branchOf(at) : undefined) || current : null;
+  };
+  for (const m of messages) {
+    const branch = branchFor(m);
     if (!groups.has(branch)) groups.set(branch, []);
     groups.get(branch)?.push(m);
   }
 
+  const lineage = recordLineage(cwd, config, read, branchFor);
   let result;
   for (const [branch, msgs] of groups) {
-    const r = await writeBranchHandoff({ cwd, branch, current, messages: msgs, sessions, sources, trigger, config, getApiKey });
+    const r = await writeBranchHandoff({ cwd, branch, current, messages: msgs, sessions, sources, trigger, config, getApiKey, lineage });
     if (branch === current || !result) result = r;
   }
   activateBranch(cwd, config, current);
@@ -291,10 +301,44 @@ async function updateHandoff({ cwd, sessions, trigger, config, getApiKey }) {
   for (const { ref } of sessions) state.processed[sessionKey(ref.path)] = mtime(ref.path);
   Object.assign(state, { lastUpdated: new Date().toISOString(), trigger, sources, summarizer: result.summarizer, verification: result.verification });
   saveState(cwd, state);
-  return { ...result, file: paths(cwd).handoff, branches: [...groups.keys()].filter(Boolean) };
+  return { ...result, file: paths(cwd).handoff, branches: [...groups.keys()].filter(Boolean), tag: lineage.ids[0]?.tag, lineageError: lineage.error };
 }
 
-async function writeBranchHandoff({ cwd, branch, current, messages, sessions, sources, trigger, config, getApiKey }) {
+/**
+ * Record the sessions being saved in the lineage graph: each one's node, branches, edited files and
+ * what it continues. The graph records the work but isn't needed for it, so a problem with it never
+ * stops a save: the handoff is then written without its Tag, Parent and Task lines.
+ * @returns {{graph: import('./graph/store').GraphStore | null, ids: {provider: string, id: string, tag?: string}[], error?: string}}
+ *   ids: the sessions, the most recently active first (its tag is the handoff's Tag)
+ */
+function recordLineage(cwd, config, read, branchFor) {
+  const order = [...read.keys()].sort((a, b) => (read[b].ref.updatedAt || 0) - (read[a].ref.updatedAt || 0));
+  const ids = order.map((i) => ({ provider: read[i].ref.provider, id: read[i].ref.id }));
+  try {
+    const graph = openGraph(cwd);
+    const entries = order.map((i) => {
+      const { ref, messages } = read[i];
+      const facts = extractFacts(messages);
+      const edited = facts.edited.map((f) => projectPath(cwd, f)).filter(Boolean);
+      const firstPrompt = messages.find((m) => m.role === 'user' && m.text.trim())?.text || '';
+      const title = sanitize(ref.title || shortText(firstPrompt, 8), { cwd, redact: config.redact }).text.replace(/\s+/g, ' ').trim().slice(0, 120);
+      return {
+        ref,
+        messages,
+        title,
+        branches: [...new Set(messages.map(branchFor).filter(Boolean))],
+        files: edited,
+        topics: topicTags({ edited, read: facts.read.map((f) => projectPath(cwd, f)).filter(Boolean), goal: firstPrompt }, { cwd, redact: config.redact }),
+      };
+    });
+    const tags = recordSessions(graph, { cwd, entries });
+    return { graph, ids: ids.map((x, i) => ({ ...x, tag: tags[i] })) };
+  } catch (e) {
+    return { graph: null, ids, error: e.message };
+  }
+}
+
+async function writeBranchHandoff({ cwd, branch, current, messages, sessions, sources, trigger, config, getApiKey, lineage }) {
   const bp = branchPaths(cwd, branch);
   const prevDoc = readText(bp.handoff);
   const prev = parseSections(prevDoc);
@@ -363,14 +407,43 @@ async function writeBranchHandoff({ cwd, branch, current, messages, sessions, so
 
   // Other sessions on this branch stay visible, so this save can't hide their work.
   sections['Other recent sessions'] = otherSessions(cwd, branch, sources, config);
+  // Where this session comes from and what came of it, by tag (never an LLM's copy of an old one).
+  const sessionTag = lineage.ids[0]?.tag;
+  let info = null;
+  if (lineage.graph && sessionTag) {
+    try {
+      info = lineageOf(lineage.graph, sessionTag);
+    } catch (e) {
+      lineage.error ||= e.message;
+    }
+  }
+  sections.Lineage = info ? renderLineage(info) : '';
+  const facts = extractFacts(messages);
+  const header = {
+    tag: sessionTag,
+    parent: info?.parent?.node.id,
+    task: info?.task && { tag: info.task.id, taskId: info.task.attrs.taskId || '' },
+    sessionIds: lineage.ids,
+    topics: topicTags(
+      { edited: facts.edited.map((f) => projectPath(cwd, f)).filter(Boolean), read: facts.read.map((f) => projectPath(cwd, f)).filter(Boolean), goal: sections.Goal || '' },
+      { cwd, redact: config.redact },
+    ),
+  };
 
   const session = sessionName(sessions, messages);
   const description = shortText(sections['Short description'] || sections.Goal || '', 8) || 'handoff';
   delete sections['Short description'];
 
   const counts = claims.length ? countClaims(claims) : null;
-  const doc = cleanDoc(renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warning, session, description, counts }), cwd, config);
+  const doc = cleanDoc(renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warning, session, description, counts, lineage: header }), cwd, config);
   const sessionFile = saveHandoff(cwd, doc, config, branch, handoffFileName(sessions, session, description, config.redact));
+  if (lineage.graph && sessionTag) {
+    try {
+      recordHandoff(lineage.graph, { cwd, file: sessionFile, sessions: lineage.ids.map((x) => x.tag).filter(Boolean) });
+    } catch (e) {
+      lineage.error ||= e.message;
+    }
+  }
   return { doc, sessionFile, warning, summarizer, branch, verification: counts };
 }
 
@@ -677,13 +750,24 @@ function slugify(text, max = 50) {
   return slug.slice(0, max).replace(/-[^-]*$/, '');
 }
 
-function renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warning, session, description, counts = null }) {
+/**
+ * A handoff document. `lineage` adds the header lines that tie it to the lineage graph (see
+ * docs/LINEAGE.md); handoffs that aren't a session's (a moved question, a new story or branch) have none.
+ * @param {Object} opts
+ * @param {{tag?: string, parent?: string, task?: {tag: string, taskId: string}, sessionIds: {provider: string, id: string}[], topics: string[]} | null} [opts.lineage]
+ */
+function renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warning, session, description, counts = null, lineage = null }) {
   const keys = [...RENDER_ORDER, ...Object.keys(sections).filter((k) => !RENDER_ORDER.includes(k))];
   const body = keys
     .filter((k) => sections[k] && sections[k].trim())
     .map((k) => `## ${k}\n\n${sections[k].trim()}`)
     .join('\n\n');
   const providers = [...new Set(sources.map((s) => s.provider))].join(', ') || 'none yet';
+  const line = (label, value) => (value ? `\n- **${label}:** ${value}` : '');
+  const ids = lineage ? `${line('Tag', lineage.tag)}${line('Parent', lineage.parent)}${line('Task', lineage.task && `${lineage.task.tag}${lineage.task.taskId ? ` (${lineage.task.taskId})` : ''}`)}` : '';
+  const more = lineage
+    ? `${line('Session IDs', lineage.sessionIds.map((s) => `${s.provider} \`${s.id}\``).join(', '))}${line('Topics', formatTopics(lineage.topics))}`
+    : '';
   return `<!-- carrycontext:handoff v1 -->
 # Handoff: ${path.basename(cwd)}${branch ? ` (${branch})` : ''}
 
@@ -691,11 +775,11 @@ function renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warnin
 > Read it fully, check the current state of the files before you edit them, then continue from **Next steps**.
 > Ask the user only if something here is unclear or out of date. Paths are relative to the project root.
 
-- **Session:** ${session}
+- **Session:** ${session}${ids}
 - **Description:** ${description}${branch ? `\n- **Branch:** ${branch}` : ''}
 - **Updated:** ${new Date().toISOString()}
 - **Trigger:** ${trigger}
-- **Sources:** ${sources.map((s) => `${s.provider} \`${s.id.slice(0, 8)}\` (${s.messages} msgs)`).join(', ') || 'none'}
+- **Sources:** ${sources.map((s) => `${s.provider} \`${s.id.slice(0, 8)}\` (${s.messages} msgs)`).join(', ') || 'none'}${more}
 - **Summarizer:** ${summarizer}${counts ? `\n- **Verification:** ${summaryLine(counts)}` : ''}${warning ? `\n- **Note:** ${warning}` : ''}
 
 ${body}
@@ -753,16 +837,24 @@ const pointerBlock = (file) => `## Handoff from a previous AI session
 Before starting work, read \`${file}\`. CarryContext wrote it from an earlier session, which may have been run by a different AI assistant.
 Treat it as context: check the current state of the files before you edit them, then continue from its "Next steps".`;
 
+/**
+ * The first message for a new chat in another assistant. It ends with the handoff's tag, so the new
+ * chat is recorded as continuing that session (graph/lineage.js detectParent). One line, so a
+ * terminal launcher passes it as one argument.
+ */
 function resumePrompt(cwd, providerId) {
   const target = getProvider(providerId)?.target;
-  const file = rel(cwd, target ? target.handoffFile(cwd) : paths(cwd).handoff);
-  return `Read ${file}. It is a handoff from a previous AI session on this project. Summarize your understanding in 3 bullets, then continue from its "Next steps".`;
+  const file = target ? target.handoffFile(cwd) : paths(cwd).handoff;
+  // The copy's own tag, else the active handoff's (a copy may hold only a pointer to it).
+  const tag = headerTag(readText(file)) || headerTag(readText(paths(cwd).handoff));
+  return `Read ${rel(cwd, file)}. It is a handoff from a previous AI session on this project. Summarize your understanding in 3 bullets, then continue from its "Next steps".${tag ? ` ${resumeLine(tag)}` : ''}`;
 }
 
 // Handoffs can contain anything from a conversation, so they stay out of git for now. So does
 // usage.json, which holds the start of your most expensive questions.
 // decisions.jsonl and *.lock: the decision log outside git and its lock, like the handoffs.
-const GITIGNORED = ['handoff.md', 'handoffs/', 'branches/', 'inbox/', 'requests/', 'start-chat', 'state.json', 'hook.log', 'usage.json', 'decisions.jsonl', '*.lock'];
+// graph/: the lineage graph, which holds session titles and file names.
+const GITIGNORED = ['handoff.md', 'handoffs/', 'branches/', 'inbox/', 'requests/', 'start-chat', 'state.json', 'hook.log', 'usage.json', 'decisions.jsonl', '*.lock', 'graph/'];
 
 /** Add any missing entries; lines the user added are kept. */
 function ensureGitignore(cwd) {

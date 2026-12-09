@@ -126,6 +126,44 @@ test('reads the header: sources, providers and verification counts', () => {
   assert.deepEqual(meta.verification, { verified: 2, unverified: 1, contradicted: 0 });
 });
 
+test('reads the lineage lines; the key and everything else read as before they existed', () => {
+  const old =
+    '# Handoff: app\n\n- **Session:** compact-all\n- **Description:** fix the build\n- **Branch:** feature/ci\n' +
+    '- **Sources:** claude `1a2b3c4d` (3 msgs), codex `9f8e7d6c` (2 msgs)\n- **Summarizer:** heuristic\n\n## Goal\n\nGreen CI\n';
+  const tagged = old
+    .replace('- **Description:**', '- **Tag:** cc-mzatpq\n- **Parent:** cc-8583p0\n- **Task:** cc-trn2vx (T1)\n- **Description:**')
+    .replace('- **Summarizer:**', '- **Session IDs:** claude `1a2b3c4d-1111-4222-8333-444455556666`, codex `9f8e7d6c-aaaa-4bbb-8ccc-dddd0000eeee`\n- **Topics:** #ci #build-cache\n- **Summarizer:**');
+  const name = 'claude-codex-compact-all--fix-the-build';
+  const before = readMeta(old, name);
+  const after = readMeta(tagged, name);
+  const { tag, parent, task, taskId, topics, sessionIds, ...rest } = after;
+  assert.deepEqual(rest, (({ tag, parent, task, taskId, topics, sessionIds, ...r }) => r)(before));
+  assert.equal(after.key, 'claude:1a2b3c4d+codex:9f8e7d6c');
+  assert.deepEqual([tag, parent, task, taskId, topics], ['cc-mzatpq', 'cc-8583p0', 'cc-trn2vx', 'T1', ['ci', 'build-cache']]);
+  assert.deepEqual(sessionIds, [
+    { provider: 'claude', id: '1a2b3c4d-1111-4222-8333-444455556666' },
+    { provider: 'codex', id: '9f8e7d6c-aaaa-4bbb-8ccc-dddd0000eeee' },
+  ]);
+  assert.deepEqual([before.tag, before.parent, before.task, before.taskId, before.topics, before.sessionIds], ['', '', '', '', [], []]);
+  const odd = readMeta('- **Tag:** cc-nope\n- **Task:** T1\n- **Topics:** ci #ok #Bad\n', 'x');
+  assert.deepEqual([odd.tag, odd.task, odd.taskId, odd.topics], ['', '', '', ['ok']], 'only real tags and #words');
+});
+
+test('an index written before the lineage lines existed is read again', async () => {
+  const cwd = env.project();
+  await save(cwd, 'aaaa1111-0000-4000-8000-000000000001', 'Tag the sessions', { title: 'Tags' });
+  const index = JSON.parse(fs.readFileSync(indexFile(cwd), 'utf8'));
+  assert.equal(index.version, 2);
+  const [session] = catalog(cwd)[0].sessions;
+  assert.match(session.tag, /^cc-/);
+  assert.deepEqual(session.sessionIds, [{ provider: 'claude', id: 'aaaa1111-0000-4000-8000-000000000001' }]);
+  // What version 1 cached: no lineage fields at all.
+  for (const f of Object.values(index.files)) for (const k of ['tag', 'parent', 'task', 'taskId', 'topics', 'sessionIds']) delete f.meta?.[k];
+  fs.writeFileSync(indexFile(cwd), JSON.stringify({ ...index, version: 1 }));
+  assert.equal(catalog(cwd)[0].sessions[0].tag, session.tag);
+  assert.equal(JSON.parse(fs.readFileSync(indexFile(cwd), 'utf8')).version, 2);
+});
+
 test('handoffs saved by older versions are listed from their file names', () => {
   const cwd = env.project();
   const dir = path.join(cwd, '.carrycontext', 'handoffs');

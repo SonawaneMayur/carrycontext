@@ -10,6 +10,10 @@ const env = sandbox();
 const { DEFAULTS } = require('../src/core/config');
 const h = require('../src/core/handoff');
 const { getProvider } = require('../src/providers');
+const { readMeta } = require('../src/core/catalog');
+const { openGraph } = require('../src/core/graph/store');
+const { tagOf } = require('../src/core/graph/tags');
+const { detectParent } = require('../src/core/graph/lineage');
 test.after(() => env.cleanup());
 
 const config = (over = {}) => ({ ...DEFAULTS, ...over, summarizer: { ...DEFAULTS.summarizer, ...(over.summarizer || {}) } });
@@ -67,7 +71,9 @@ test('compact-all merges sessions from several providers in time order', async (
   writeClaude(cwd, 'c', [{ role: 'user', text: 'Claude task', ts: '2026-10-25T09:00:00Z' }]);
   writeCodex(cwd, 'x', [{ role: 'user', text: 'Codex task', ts: '2026-10-25T09:30:00Z' }]);
   const res = await compact(cwd);
-  assert.deepEqual(res.doc.match(/claude `|codex `/g), ['claude `', 'codex `']);
+  const line = (name) => (res.doc.match(new RegExp(`^- \\*\\*${name}:\\*\\* .*$`, 'm')) || [''])[0];
+  assert.deepEqual(line('Sources').match(/claude `|codex `/g), ['claude `', 'codex `'], 'Sources stays in time order');
+  assert.deepEqual(line('Session IDs').match(/claude `|codex `/g), ['codex `', 'claude `'], 'Session IDs lead with the most recent session');
   assert.match(res.doc, /## Recent requests\n\n- Claude task\n- Codex task/);
   assert.match(path.basename(res.sessionFile), /^claude-codex-compact-all--/);
 });
@@ -182,6 +188,7 @@ test('Move a Question to a new chat: its own handoff and prompt, and it stays ou
   assert.match(read(res.file), /## Goal\n\nSide question: how do refunds work\?/);
   assert.match(read(res.file), /Refunds go through the payments API/, 'with the answer so far');
   assert.match(res.prompt, /^Read \.carrycontext\/handoffs\/.+\.md\. It is a question moved here from another chat/);
+  assert.doesNotMatch(read(res.file), /\*\*(Tag|Parent|Task|Session IDs|Topics):\*\*/, 'a moved question is not a session of its own');
   const handoff = () => read(path.join(cwd, '.carrycontext', 'handoff.md'));
   assert.match(handoff(), /Build the cart page/);
   assert.doesNotMatch(handoff(), /refund/i);
@@ -425,6 +432,7 @@ test('resumePrompt points each provider at its own copy', () => {
   const cwd = env.project();
   assert.match(h.resumePrompt(cwd, 'codex'), /^Read \.codex\/handoff\.md\./);
   assert.match(h.resumePrompt(cwd, 'cursor'), /\.cursor\/rules\/handoff\.mdc/);
+  assert.doesNotMatch(h.resumePrompt(cwd, 'codex'), /CarryContext tag/, 'no handoff yet, so no tag');
 });
 
 test('a compacted Claude chat: the free handoff uses Claude\'s summary and says so in the header', async () => {
@@ -453,4 +461,134 @@ test('a compacted Claude chat: the free handoff uses Claude\'s summary and says 
   assert.match(doc, /## Goal\n\nShip a CSV export for the reports page\./);
   assert.match(doc, /## Current state\n\nAt the last compaction[^]*The CSV export is done and tested\./);
   assert.match(doc, /## Next steps\n\nStart the Excel export\./);
+});
+
+// ── lineage (docs/LINEAGE.md) ─────────────────────────────────────────────────────────────────
+
+const header = (doc) => doc.split('\n## ')[0];
+const codexSession = (cwd, file, id) => ({ adapter: getProvider('codex'), ref: { provider: 'codex', id, path: file, updatedAt: Date.now() } });
+const save = (cwd, session) => h.updateHandoff({ cwd, sessions: [session], trigger: 't', config: config(), getApiKey: noKey });
+
+test('a handoff names its session: Tag, full Session IDs and Topics; Sources and the catalog key stay as they were', async () => {
+  const cwd = env.project();
+  const id = '5e8d069a-4e6f-43a1-89c1-f95a4babd329';
+  writeClaude(cwd, id, standardConversation(cwd), { title: 'Payments page' });
+  const res = await compact(cwd);
+  const tag = tagOf(`claude:${id}`);
+  assert.equal(res.tag, tag);
+  assert.equal(res.lineageError, undefined);
+  assert.match(res.doc, new RegExp(`^- \\*\\*Session:\\*\\* Payments page\\n- \\*\\*Tag:\\*\\* ${tag}\\n- \\*\\*Description:\\*\\*`, 'm'));
+  assert.match(res.doc, /^- \*\*Sources:\*\* claude `5e8d069a` \(\d+ msgs\)\n- \*\*Session IDs:\*\* claude `5e8d069a-4e6f-43a1-89c1-f95a4babd329`\n- \*\*Topics:\*\* #pay #payments #page\n- \*\*Summarizer:\*\*/m);
+  assert.doesNotMatch(res.doc, /\*\*Parent:\*\*|\*\*Task:\*\*|## Lineage/, 'nothing to show yet');
+  const meta = readMeta(res.doc, path.basename(res.sessionFile, '.md'));
+  assert.deepEqual([meta.key, meta.tag, meta.topics, meta.sessionIds], ['claude:5e8d069a', tag, ['pay', 'payments', 'page'], [{ provider: 'claude', id }]]);
+
+  const graph = openGraph(cwd);
+  const node = graph.getNode(tag);
+  assert.deepEqual([node.kind, node.attrs.sessionId, node.attrs.title, node.attrs.folder], ['session', id, 'Payments page', '.']);
+  assert.deepEqual(graph.neighbors(tag, { types: ['touches'] }).map((n) => n.node.id), ['file:src/pay.js']);
+  const handoffs = graph.neighbors(tag, { types: ['handoff_of'], direction: 'in' }).map((n) => n.node.attrs.file);
+  assert.deepEqual(handoffs, [path.relative(path.join(cwd, '.carrycontext'), res.sessionFile)]);
+  assert.match(read(path.join(cwd, '.carrycontext', '.gitignore')), /^graph\/$/m, 'the graph stays out of git');
+
+  // Saving again changes nothing in the graph but the new handoff version.
+  const count = () => read(path.join(cwd, '.carrycontext', 'graph', 'graph.jsonl')).split('\n').filter(Boolean).length;
+  const before = count();
+  await compact(cwd);
+  assert.ok(count() - before <= 2, `${count() - before} new records`);
+});
+
+test('a chat started from the resume prompt continues that session: Parent line, Lineage both ways', async () => {
+  const cwd = env.project();
+  const firstId = 'aaaa1111-0000-4000-8000-000000000001';
+  const first = writeClaude(cwd, firstId, [{ role: 'user', text: 'Plan the CSV export' }, { role: 'assistant', text: 'Planned.' }], { title: 'Export plan' });
+  const one = await save(cwd, claudeSession(first));
+  const prompt = h.resumePrompt(cwd, 'codex');
+  assert.match(prompt, new RegExp(`continue from its "Next steps"\\. CarryContext tag: ${one.tag} \\(continue from this session\\)\\.$`));
+  assert.doesNotMatch(prompt, /\n/, 'one line, so a terminal passes it as one argument');
+  assert.deepEqual(detectParent([{ role: 'user', text: prompt }]), { tag: one.tag, by: 'explicit', via: 'resume-prompt' });
+  assert.deepEqual(detectParent([{ role: 'user', text: `Carry on from this:\n\n${one.doc}` }]), { tag: one.tag, by: 'explicit', via: 'pasted-handoff' });
+  assert.deepEqual(detectParent([{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' }, { role: 'user', text: 'x' }, { role: 'user', text: prompt }]), null, 'only the first two prompts count');
+
+  const secondId = 'bbbb2222-0000-4000-8000-000000000002';
+  const second = writeCodex(cwd, secondId, [{ role: 'user', text: prompt }, { role: 'assistant', text: 'Continuing the export.' }]);
+  const two = await save(cwd, codexSession(cwd, second, secondId));
+  assert.match(header(two.doc), new RegExp(`^- \\*\\*Parent:\\*\\* ${one.tag}$`, 'm'));
+  assert.match(two.doc, new RegExp(`## Lineage\\n\\n- \\*\\*Continues:\\*\\* ${one.tag} · Export plan \\(claude\\)\\n`));
+  assert.doesNotMatch(two.doc, /linked automatically/);
+  assert.equal(readMeta(two.doc, 'x').parent, one.tag);
+
+  const again = await save(cwd, claudeSession(first));
+  assert.match(again.doc, new RegExp(`## Lineage\\n\\n- \\*\\*Continued by:\\*\\* ${two.tag} · `));
+  assert.ok(again.doc.indexOf('## Lineage') > again.doc.indexOf('## Current state'), 'after Current state and Other recent sessions');
+  // A copy that only points at the handoff: the active handoff's tag.
+  fs.writeFileSync(path.join(cwd, '.codex', 'handoff.md'), 'Read .carrycontext/handoff.md first.\n');
+  assert.match(h.resumePrompt(cwd, 'codex'), new RegExp(`CarryContext tag: ${again.tag} \\(continue`));
+});
+
+test('a session on a task branch belongs to that task: Task line and Lineage', { skip: !hasGit && 'git missing' }, async () => {
+  const cwd = env.project({ git: true, branch: 'feature/T1-identity-graph' });
+  const dir = path.join(cwd, '.carrycontext', 'tasks', 'lineage-2026-12');
+  fs.mkdirSync(dir, { recursive: true });
+  const task = { id: 'T1', tag: 'cc-8583p0', title: 'Identity graph', folder: 'T1-identity-graph', branch: 'feature/T1-identity-graph', status: 'in-progress' };
+  fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ format: 'carrycontext-plan/1', id: 'lineage-2026-12', tag: 'cc-trn2vx', title: 'Lineage', tasks: [task] }));
+  writeClaude(cwd, 'cccc3333-0000-4000-8000-000000000003', [
+    { role: 'user', text: 'Build the identity graph', branch: 'feature/T1-identity-graph' },
+    { role: 'assistant', text: 'Started.', branch: 'feature/T1-identity-graph' },
+  ]);
+  const res = await compact(cwd);
+  assert.match(header(res.doc), /^- \*\*Task:\*\* cc-8583p0 \(T1\)$/m);
+  assert.match(res.doc, /## Lineage\n\n- \*\*Task:\*\* cc-8583p0 · T1 Identity graph · plan cc-trn2vx · Lineage$/m);
+  const meta = readMeta(res.doc, 'x');
+  assert.deepEqual([meta.task, meta.taskId], ['cc-8583p0', 'T1']);
+  const edge = openGraph(cwd).neighbors(res.tag, { types: ['part_of'] })[0].edge;
+  assert.deepEqual([edge.to, edge.by, edge.confidence], ['cc-8583p0', 'auto', 0.9]);
+});
+
+test("a new Claude chat the SessionStart hook gave a handoff probably continues it; after /compact it's the same chat", async () => {
+  const cwd = env.project();
+  const first = writeClaude(cwd, 'dddd4444-0000-4000-8000-000000000004', [{ role: 'user', text: 'Fix the login bug' }, { role: 'assistant', text: 'Fixed.' }], { title: 'Login bug' });
+  const one = await save(cwd, claudeSession(first));
+  const handoff = read(path.join(cwd, '.carrycontext', 'handoff.md'));
+
+  // Claude Code records what a SessionStart hook printed as an attachment, just before the first prompt.
+  const id = 'eeee5555-0000-4000-8000-000000000005';
+  const file = writeClaude(cwd, id, [{ role: 'user', text: 'Now the signup page', ts: '2026-12-09T10:00:00Z' }, { role: 'assistant', text: 'On it.', ts: '2026-12-09T10:00:05Z' }]);
+  const hook = (source, timestamp) => ({
+    type: 'attachment',
+    sessionId: id,
+    timestamp,
+    attachment: { type: 'hook_success', hookName: `SessionStart:${source}`, hookEvent: 'SessionStart', toolUseID: 'x', content: handoff, stdout: handoff, stderr: '', exitCode: 0, command: 'sh hook.sh session-start' },
+  });
+  fs.writeFileSync(file, `${JSON.stringify(hook('startup', '2026-12-09T09:59:58Z'))}\n${read(file)}`);
+  const session = claudeSession(file);
+  const messages = await session.adapter.readSession(session.ref);
+  assert.deepEqual(session.ref.injected.map((i) => i.source), ['startup']);
+  assert.ok(!messages.some((m) => m.text.includes('carrycontext:handoff')), 'not part of the conversation');
+  assert.deepEqual(detectParent(messages, { injected: session.ref.injected }), { tag: one.tag, by: 'auto', via: 'session-start' });
+  assert.equal(detectParent(messages, { injected: [{ source: 'compact', text: handoff }] }), null, 'after a compaction it is the same chat');
+  assert.equal(detectParent(messages, { injected: [{ source: 'resume', text: handoff }] }), null);
+  assert.equal(detectParent(messages, { injected: [{ source: 'clear', text: handoff, ts: '2026-12-09T11:00:00Z' }] }), null, 'injected after the first prompt');
+  assert.equal(detectParent(messages, { injected: [{ source: 'clear', text: handoff, ts: '2026-12-09T09:00:00Z' }] }).tag, one.tag);
+
+  const two = await save(cwd, session);
+  assert.match(header(two.doc), new RegExp(`^- \\*\\*Parent:\\*\\* ${one.tag}$`, 'm'));
+  assert.match(two.doc, new RegExp(`- \\*\\*Continues:\\*\\* ${one.tag} · Login bug \\(claude\\) _\\(linked automatically\\)_`));
+  const edge = openGraph(cwd).neighbors(two.tag, { types: ['continues'] })[0].edge;
+  assert.deepEqual([edge.by, edge.confidence], ['auto', 0.7]);
+});
+
+test('a broken lineage graph never stops a save: no Tag, Parent or Task, but Session IDs and Topics', async () => {
+  const cwd = env.project();
+  fs.mkdirSync(path.join(cwd, '.carrycontext'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.carrycontext', 'graph'), 'a file where the graph folder goes');
+  writeClaude(cwd, 'ffff6666-0000-4000-8000-000000000006', standardConversation(cwd));
+  const res = await compact(cwd);
+  assert.ok(fs.existsSync(res.sessionFile));
+  assert.ok(res.lineageError);
+  assert.equal(res.tag, undefined);
+  assert.doesNotMatch(res.doc, /\*\*(Tag|Parent|Task):\*\*|## Lineage/);
+  assert.match(res.doc, /^- \*\*Session IDs:\*\* claude `ffff6666-0000-4000-8000-000000000006`$/m);
+  assert.match(res.doc, /^- \*\*Topics:\*\* #pay/m);
+  assert.doesNotMatch(h.resumePrompt(cwd, 'codex'), /CarryContext tag/);
 });

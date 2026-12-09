@@ -77,6 +77,11 @@ test('processPayload: a payload is handled exactly once, even when two workers r
   assert.equal(results.filter(Boolean).length, 1);
   assert.deepEqual(fs.readdirSync(inbox), []);
   assert.match(read(path.join(cwd, '.carrycontext', 'handoff.md')), /Trigger:\*\* claude:PreCompact:auto/);
+  // The lineage graph has the session once, by its full id.
+  const graph = require('../src/core/graph/store').openGraph(cwd);
+  const sessions = graph.nodes({ kind: 'session' });
+  assert.deepEqual(sessions.map((n) => [n.attrs.provider, n.attrs.sessionId]), [['claude', 'race']]);
+  assert.match(read(path.join(cwd, '.carrycontext', 'handoff.md')), new RegExp(`^- \\*\\*Tag:\\*\\* ${sessions[0].id}$`, 'm'));
 });
 
 test('hook script: update and session-start round trip', { skip: process.platform === 'win32' }, () => {

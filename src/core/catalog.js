@@ -12,8 +12,12 @@ const path = require('path');
 const { storeDir } = require('./config');
 const { readText, readJson, writeFile, listFiles, mtime } = require('./util');
 const { parseSections, isSubstantive } = require('./summarize');
+const { isTag } = require('./graph/tags');
 
-const INDEX_VERSION = 1;
+// 2: Meta gained tag, parent, task, taskId, topics and sessionIds (lineage, see docs/LINEAGE.md).
+const INDEX_VERSION = 2;
+/** The session name of a question moved out of its chat ("Move a Question…"): not a session of its own. */
+const MOVED_SESSION = 'Moved question';
 const handoffsDir = (cwd) => path.join(storeDir(cwd), 'handoffs');
 const indexFile = (cwd) => path.join(handoffsDir(cwd), 'index.json');
 
@@ -26,9 +30,16 @@ const indexFile = (cwd) => path.join(handoffsDir(cwd), 'index.json');
  * @property {string} key           the session(s) it was made from, e.g. "claude:1a2b3c4d"
  * @property {string[]} providers
  * @property {{verified: number, unverified: number, contradicted: number} | null} verification
+ * @property {string} tag           the session's lineage tag ("cc-xxxxxx"), '' in handoffs saved before tags
+ * @property {string} parent        tag of the session it continues, or ''
+ * @property {string} task          tag of the task it belongs to, or ''
+ * @property {string} taskId        that task's id in its plan ("T1"), or ''
+ * @property {string[]} topics      topic words, without '#'
+ * @property {{provider: string, id: string}[]} sessionIds   full session ids, the tagged session first
  *
  * @typedef {{file: string, at: number, description: string}} Version
- * @typedef {{key: string, title: string, description: string, goal: string, providers: string[], at: number, file: string, verification: Meta['verification'], versions: Version[]}} Session
+ * @typedef {{key: string, title: string, description: string, goal: string, providers: string[], at: number, file: string, verification: Meta['verification'], versions: Version[],
+ *   tag: string, parent: string, task: string, taskId: string, topics: string[], sessionIds: Meta['sessionIds']}} Session
  * @typedef {{slug: string | null, name: string, at: number, sessions: Session[]}} Branch
  */
 
@@ -70,6 +81,8 @@ function readMeta(text, name) {
   const sources = [...(fields.Sources || '').matchAll(/([a-z][\w-]*) `([^`]+)`/g)];
   const counts = (fields.Verification || '').match(/(\d+) verified, (\d+) unverified, (\d+) contradicted/);
   const goal = (parseSections(text).Goal || '').split('\n').map((l) => l.replace(/^>\s?/, '').trim()).find(Boolean) || '';
+  const tagIn = (value) => (value || '').match(/^\S+/)?.[0] || '';
+  const task = tagIn(fields.Task);
   return {
     session: fields.Session || prefix.replace(/-/g, ' '),
     description: fields.Description || rest.replace(/-/g, ' '),
@@ -78,6 +91,12 @@ function readMeta(text, name) {
     key: sources.map(([, provider, id]) => `${provider}:${id}`).join('+') || prefix,
     providers: [...new Set(sources.map(([, provider]) => provider))],
     verification: counts ? { verified: Number(counts[1]), unverified: Number(counts[2]), contradicted: Number(counts[3]) } : null,
+    tag: isTag(tagIn(fields.Tag)) ? tagIn(fields.Tag) : '',
+    parent: isTag(tagIn(fields.Parent)) ? tagIn(fields.Parent) : '',
+    task: isTag(task) ? task : '',
+    taskId: isTag(task) ? (fields.Task.match(/\(([^)]+)\)/)?.[1] || '') : '',
+    topics: (fields.Topics || '').split(/\s+/).filter((w) => /^#[a-z0-9-]+$/.test(w)).map((w) => w.slice(1)),
+    sessionIds: [...(fields['Session IDs'] || '').matchAll(/([a-z][\w-]*) `([^`]+)`/g)].map(([, provider, id]) => ({ provider, id })),
   };
 }
 
@@ -126,7 +145,8 @@ function catalog(cwd) {
     if (!session) {
       // Older handoffs were named after replies like "sure"; show the goal for those instead.
       const description = isSubstantive(meta.description) || !meta.goal ? meta.description : meta.goal;
-      session = { key: meta.key, title: meta.session, description, goal: meta.goal, providers: meta.providers, at, file, verification: meta.verification, versions: [] };
+      const { tag, parent, task, taskId, topics, sessionIds } = meta;
+      session = { key: meta.key, title: meta.session, description, goal: meta.goal, providers: meta.providers, at, file, verification: meta.verification, versions: [], tag, parent, task, taskId, topics, sessionIds };
       branch.sessions.push(session);
     }
     session.versions.push({ file, at, description: meta.description });
@@ -175,4 +195,4 @@ function around(text, i, length) {
   return `${start ? '…' : ''}${text.slice(start, end).replace(/\s+/g, ' ').trim()}${end < text.length ? '…' : ''}`;
 }
 
-module.exports = { listSaved, readMeta, catalog, pruneHistory, search };
+module.exports = { listSaved, readMeta, catalog, pruneHistory, search, MOVED_SESSION };

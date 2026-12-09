@@ -29,6 +29,9 @@
  * @property {string} path
  * @property {number} updatedAt   epoch ms
  * @property {string} [title]    session name; readSession may fill it in (e.g. Claude's ai-title)
+ * @property {{source: string, text: string, ts?: string}[]} [injected]  text a hook put into the session
+ *   without anyone typing it, e.g. the handoff Claude Code's SessionStart hook prints (source "startup",
+ *   "clear", "compact" or "resume"); readSession may fill it in. Used to find what a chat continues.
  */
 
 /**
