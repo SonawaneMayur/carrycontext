@@ -136,6 +136,15 @@ test('shortText strips markdown and limits words', () => {
   assert.equal(s.shortText('**Add** `named` files for every single session today\nsecond line', 4), 'Add named files for');
 });
 
+test('shortText keeps underscores inside words, so a pasted key is still redacted', () => {
+  const { FAKE_SECRETS } = require('./helpers/fakeSecrets');
+  const { redactSecrets } = require('../src/security/secrets');
+  const key = FAKE_SECRETS['github-token'];
+  const short = s.shortText(`_Set_ GITHUB_TOKEN=${key} now`, 8);
+  assert.equal(short, `Set GITHUB_TOKEN=${key} now`);
+  assert.ok(!redactSecrets(short).text.includes(key));
+});
+
 // A compaction summary in Claude Code's format, as the Claude reader passes it on.
 const compacted = (ts = '2026-11-10T19:01:55.537Z') => ({
   role: 'system',

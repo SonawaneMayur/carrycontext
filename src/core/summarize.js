@@ -283,7 +283,9 @@ const shortText = (text, words) =>
   text
     .trim()
     .split('\n')[0]
-    .replace(/[`*_#>[\]]/g, '')
+    .replace(/[`*#>[\]]/g, '')
+    // Underscores inside a word stay: stripping them turns ghp_… into ghp…, which redaction no longer recognizes.
+    .replace(/(^|[^\p{L}\p{N}_])_+|_+(?=[^\p{L}\p{N}_]|$)/gu, '$1')
     .split(/\s+/)
     .slice(0, words)
     .join(' ');
