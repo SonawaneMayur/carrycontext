@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const { readJsonl, readHead, listFiles, walkFiles, mtime } = require('../core/util');
+const { UUID, cliCheck } = require('../core/resume');
 
 const configRoot = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const projectsRoot = () => path.join(configRoot(), 'projects');
@@ -197,6 +198,14 @@ module.exports = {
 
   launch: {
     terminal: (prompt, quote) => `claude ${quote(prompt)}`,
+  },
+
+  // `claude --resume <id>` looks for the transcript in the folder it is run from, so the caller runs it in the session's own folder.
+  resume: {
+    terminal: (id, quote) => `claude --resume ${quote(id)}`,
+    idPattern: UUID,
+    check: cliCheck('claude', 'Claude Code'),
+    exists: (cwd, id) => fs.existsSync(path.join(projectsRoot(), encodeCwd(cwd), `${id}.jsonl`)) || fs.existsSync(path.join(projectsRoot(), encodeCwd(realOr(cwd)), `${id}.jsonl`)),
   },
 };
 

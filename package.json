@@ -68,7 +68,8 @@
     "package": "npx --yes @vscode/vsce@3 package"
   },
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onUri"
   ],
   "contributes": {
     "commands": [
@@ -211,6 +212,22 @@
       {
         "command": "carrycontext.gettingStarted",
         "title": "Getting Started",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.resumeSession",
+        "title": "Resume Session…",
+        "category": "CarryContext",
+        "icon": "$(play)"
+      },
+      {
+        "command": "carrycontext.copyTag",
+        "title": "Copy Tag",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.copySessionId",
+        "title": "Copy Session ID",
         "category": "CarryContext"
       }
     ],
@@ -656,23 +673,38 @@
       "view/item/context": [
         {
           "command": "carrycontext.compactThisSession",
-          "when": "view == carrycontext.handoffs && viewItem == session",
+          "when": "view == carrycontext.handoffs && viewItem =~ /^session\\b/",
           "group": "inline"
         },
         {
           "command": "carrycontext.restoreHandoff",
-          "when": "view == carrycontext.handoffs && viewItem == handoffFile",
+          "when": "view == carrycontext.handoffs && viewItem =~ /^handoffFile\\b/",
           "group": "inline@1"
         },
         {
           "command": "carrycontext.copyHandoff",
-          "when": "view == carrycontext.handoffs && viewItem =~ /^(handoffFile|latest)$/",
+          "when": "view == carrycontext.handoffs && viewItem =~ /^(handoffFile|latest)\\b/",
           "group": "inline@2"
         },
         {
           "command": "carrycontext.switchProvider",
           "when": "view == carrycontext.handoffs && viewItem == latest",
           "group": "inline@1"
+        },
+        {
+          "command": "carrycontext.resumeSession",
+          "when": "view == carrycontext.handoffs && viewItem =~ /\\bresumable\\b/",
+          "group": "inline@0"
+        },
+        {
+          "command": "carrycontext.copyTag",
+          "when": "view == carrycontext.handoffs && viewItem =~ /\\bresumable\\b/",
+          "group": "9_copy@1"
+        },
+        {
+          "command": "carrycontext.copySessionId",
+          "when": "view == carrycontext.handoffs && viewItem =~ /\\bresumable\\b/",
+          "group": "9_copy@2"
         }
       ],
       "commandPalette": [
@@ -695,6 +727,14 @@
         {
           "command": "carrycontext.showAllBranches",
           "when": "carrycontext.currentBranchOnly"
+        },
+        {
+          "command": "carrycontext.copyTag",
+          "when": "false"
+        },
+        {
+          "command": "carrycontext.copySessionId",
+          "when": "false"
         }
       ]
     },

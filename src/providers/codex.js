@@ -2,6 +2,7 @@
 const os = require('os');
 const path = require('path');
 const { readJsonl, readFirstLine, listFiles, walkFiles, mtime } = require('../core/util');
+const { UUID, cliCheck } = require('../core/resume');
 
 const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const sessionsRoot = () => path.join(codexHome(), 'sessions');
@@ -178,5 +179,15 @@ module.exports = {
 
   launch: {
     terminal: (prompt, quote) => `codex ${quote(prompt)}`,
+  },
+
+  // `codex resume <id>`. Not checked against an installed Codex CLI (none on the machine this was written on);
+  // the id format is the one the rollout's session_meta carries, which is what listSessions() reports.
+  resume: {
+    terminal: (id, quote) => `codex resume ${quote(id)}`,
+    idPattern: UUID,
+    check: cliCheck('codex', 'Codex CLI'),
+    // A rollout's file name ends with its id; rollouts live under dated folders of any age.
+    exists: (_cwd, id) => walkFiles(sessionsRoot(), { match: (n) => n.startsWith('rollout-') && n.endsWith(`${id}.jsonl`), maxDepth: 4 }).length > 0,
   },
 };

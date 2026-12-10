@@ -74,6 +74,11 @@
  * @property {(cwd: string, opts?: {all?: boolean}) => string[]} [auditFiles]  every local file holding this provider's conversations, for the secret audit: this project's, or every project's with `all`
  * @property {HandoffTarget} [target]
  * @property {{terminal?: (prompt: string, quote: (s: string) => string) => string, vscodeCommand?: string}} [launch]
+ * @property {{terminal?: (sessionId: string, quote: (s: string) => string) => string, idPattern?: RegExp, check?: () => Promise<{ok: boolean, reason?: string}>, exists?: (cwd: string, sessionId: string) => boolean}} [resume]
+ *   Reopening one existing session by its full id. terminal: the command to run, in the folder the session ran in.
+ *   idPattern: what a valid id looks like; ids that don't match are never put in a command.
+ *   check: whether the CLI is installed. exists: whether the transcript is still on this computer.
+ *   Leave `resume` out when the CLI can't open a session by id (resuming "latest" could open the wrong one).
  */
 
 module.exports = {};

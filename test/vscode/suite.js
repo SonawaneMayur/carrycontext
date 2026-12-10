@@ -141,6 +141,34 @@ check('chat: without the chat or language-model APIs, or with ones that refuse, 
   }
 });
 
+check('a handoff shows Resume and Copy tag lenses on its Tag line, and no Show lineage lens until T3 adds it', async () => {
+  const file = path.join(project, 'lens-fixture.md');
+  const id = '8f01aa46-5dd3-4b9a-b1a4-827cb28c21c1';
+  fs.writeFileSync(file, `<!-- carrycontext:handoff v1 -->\n# Handoff\n\n- **Tag:** cc-mzatpq\n- **Session IDs:** claude \`${id}\`\n`);
+  const uri = vscode.Uri.file(file);
+  await vscode.window.showTextDocument(uri);
+  const lenses = await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri);
+  const titles = lenses.map((l) => `${l.range.start.line}:${l.command.title}`);
+  assert.ok(titles.some((t) => /^3:▶ Resume/.test(t)), titles.join(' | '));
+  assert.ok(titles.includes('3:Copy tag'), titles.join(' | '));
+  assert.ok(titles.includes('4:▶ Resume in Claude Code'), titles.join(' | '));
+  const registered = (await vscode.commands.getCommands(true)).includes('carrycontext.showLineage');
+  assert.equal(titles.includes('3:Show lineage'), registered);
+  // The same file without the marker is not a handoff.
+  fs.writeFileSync(file, '# notes\n\n- **Tag:** cc-mzatpq\n');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri), []);
+});
+
+check('Copy Tag and Copy Session ID put the values on the clipboard', async () => {
+  const id = '8f01aa46-5dd3-4b9a-b1a4-827cb28c21c1';
+  // Not awaited: each command ends with a notification, which stays open.
+  vscode.commands.executeCommand('carrycontext.copyTag', { tag: 'cc-mzatpq' });
+  await waitFor(async () => (await vscode.env.clipboard.readText()) === 'cc-mzatpq', 'the tag on the clipboard');
+  vscode.commands.executeCommand('carrycontext.copySessionId', { provider: 'claude', sessionId: id, tag: 'cc-mzatpq' });
+  await waitFor(async () => (await vscode.env.clipboard.readText()) === id, 'the session id on the clipboard');
+});
+
 async function run() {
   let failed = 0;
   for (const { name, fn } of checks) {

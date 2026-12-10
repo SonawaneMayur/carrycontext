@@ -198,6 +198,9 @@ const tildify = (p) => shortenPaths(p, '\0');
 /** Quote a string for POSIX sh so it is always one literal word. */
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
+/** The quoting a terminal on `platform` needs: cmd and PowerShell on Windows, a POSIX shell elsewhere. */
+const shellQuoteFor = (platform) => (platform === 'win32' ? (s) => `"${String(s).replace(/"/g, '\\"')}"` : shellQuote);
+
 function rel(cwd, file) {
   return path.relative(cwd, file).split(path.sep).join('/');
 }
@@ -227,6 +230,7 @@ module.exports = {
   upsertManagedBlock,
   shortenPaths,
   shellQuote,
+  shellQuoteFor,
   tildify,
   rel,
 };
