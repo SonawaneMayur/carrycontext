@@ -173,6 +173,29 @@ function localBranches(cwd) {
   return out ? out.split('\n').filter(Boolean) : [];
 }
 
+/** Branches checked out in any folder of this repository (the main one and each git worktree). */
+function checkedOutBranches(cwd) {
+  const out = gitAvailable() ? git(cwd, ['worktree', 'list', '--porcelain']) : null;
+  return new Set((out || '').split('\n').map((l) => l.match(/^branch refs\/heads\/(.+)$/)?.[1]).filter(Boolean));
+}
+
+/**
+ * Which of these branches are finished: merged into the base branch, or no longer in this
+ * repository. The base itself and any branch checked out in one of its folders never are. Empty
+ * outside git, so without git nothing is ever treated as finished.
+ * @param {string} cwd
+ * @param {string[]} names
+ * @returns {Set<string>}
+ */
+function finishedBranches(cwd, names) {
+  if (!gitAvailable() || !gitDir(cwd)) return new Set();
+  const base = baseBranch(cwd, '');
+  const local = new Set(localBranches(cwd));
+  const busy = new Set([currentBranch(cwd), base, ...checkedOutBranches(cwd)]);
+  const merged = (name) => Boolean(base) && git(cwd, ['merge-base', '--is-ancestor', `refs/heads/${name}`, `refs/heads/${base}`]) !== null;
+  return new Set(names.filter((name) => name && !busy.has(name) && (!local.has(name) || merged(name))));
+}
+
 /**
  * The project's main folder. For a story folder made with `git worktree add` it is the main
  * checkout, found from git's own files without running git; otherwise `cwd` itself.
@@ -311,4 +334,4 @@ function repoState(cwd, view = gitView(cwd)) {
   return `_Read from git when this handoff was written. Check it again before relying on it._\n\n${lines.join('\n')}`;
 }
 
-module.exports = { gitDir, headFile, currentBranch, branchAt, contains, isTracked, localBranches, mainFolder, defaultBase, validBranchName, branchExists, fetchBase, addWorktree, storyId, isDate, branchSlug, gitAvailable, gitView, repoState, excludeLocally, includeLocally };
+module.exports = { gitDir, headFile, currentBranch, branchAt, contains, finishedBranches, isTracked, localBranches, mainFolder, defaultBase, validBranchName, branchExists, fetchBase, addWorktree, storyId, isDate, branchSlug, gitAvailable, gitView, repoState, excludeLocally, includeLocally };

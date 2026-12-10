@@ -10,7 +10,8 @@ const { usageSummary, describe, sessionOnBranch, handoffSize } = require('./core
 const { currentBranch, branchSlug } = require('./core/git');
 const { parseSections } = require('./core/summarize');
 const { getProvider } = require('./providers');
-const { ago, readText, tildify } = require('./core/util');
+const { ago, tildify } = require('./core/util');
+const { readHandoffText, isPacked } = require('./core/pack');
 
 const SESSIONS_PER_PROVIDER = 5;
 const OLDER_AFTER_MS = 14 * 86400000;
@@ -174,7 +175,7 @@ class HandoffTree {
     let branches = catalog(dir);
     if (this.currentOnly() && currentSlug) branches = branches.filter(isCurrent);
     // The checked-out branch first, then the others by their latest handoff.
-    const recent = branches.filter((b) => b.slug === null || isCurrent(b) || Date.now() - b.at < OLDER_AFTER_MS);
+    const recent = branches.filter((b) => b.slug === null || isCurrent(b) || (!b.archived && Date.now() - b.at < OLDER_AFTER_MS));
     recent.sort((a, b) => Number(isCurrent(b)) - Number(isCurrent(a)));
     const older = branches.filter((b) => !recent.includes(b));
 
@@ -295,7 +296,8 @@ function opens(item, file) {
   const uri = vscode.Uri.file(file);
   item.contextValue = 'handoffFile';
   item.resourceUri = uri;
-  item.command = { command: 'vscode.open', title: 'Open', arguments: [uri] };
+  // A compressed or archived handoff isn't a file an editor can open: it opens as a read-only document.
+  item.command = isPacked(file) ? { command: 'carrycontext.openPacked', title: 'Open', arguments: [file] } : { command: 'vscode.open', title: 'Open', arguments: [uri] };
   return item;
 }
 
@@ -307,7 +309,7 @@ function opens(item, file) {
  * @param {number} [context]  what continuing the session re-sent per message, in tokens
  */
 function sessionTooltip(session, branch, usage, context) {
-  const text = readText(session.file) || '';
+  const text = readHandoffText(session) || '';
   const next = (parseSections(text)['Next steps'] || '').split('\n').filter((l) => l.trim()).slice(0, 5);
   const v = session.verification;
   const earlier = session.versions.length - 1;

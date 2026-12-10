@@ -72,4 +72,12 @@ function allFiles(dir) {
 
 const read = (file) => fs.readFileSync(file, 'utf8');
 
-module.exports = { sandbox, hasGit, git, allFiles, read };
+/** A file inside a backup: a .tar.gz bundle (new), or a folder (made by older versions). */
+function readBackup(backup, name) {
+  if (fs.statSync(backup).isDirectory()) return read(path.join(backup, name));
+  const hit = require('../../src/core/bundle').readBundle(backup).find((e) => e.name === name);
+  if (!hit) throw new Error(`${name} is not in ${path.basename(backup)}`);
+  return hit.data.toString('utf8');
+}
+
+module.exports = { sandbox, hasGit, git, allFiles, read, readBackup };

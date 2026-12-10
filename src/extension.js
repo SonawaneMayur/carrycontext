@@ -7,6 +7,8 @@ const { saveConfig, normalizeConfig } = require('./core/config');
 const { paths, loadState, gatherSessions, unsavedSessions, recentQuestions, moveQuestion, updateHandoff, activateBranch, syncTargets, resumePrompt, adoptLocalStore, storyPlan, startStory } = require('./core/handoff');
 const { backup, listBackups, restore, today } = require('./core/backup');
 const { catalog, search } = require('./core/catalog');
+const { readHandoffText, logicalName, isPacked } = require('./core/pack');
+const storageFeature = require('./features/storage');
 const { usageSummary, renderReport, renderCsv } = require('./core/usage');
 const { currentBranch, headFile, localBranches, defaultBase } = require('./core/git');
 const { installClaudeHooks, updateHookSettings, writeHookScript, hooksInstalled, processPayload, pendingPayloads } = require('./core/claudeHooks');
@@ -71,6 +73,11 @@ function activate(context) {
         electricityPrice: c.get('usage.electricityPrice', 0),
       },
       backup: { folder: user('backup.folder', ''), keep: user('backup.keep', 7) },
+      storage: {
+        compressAfterDays: user('storage.compressAfterDays', 7),
+        keepVersionsDays: user('storage.keepVersionsDays', 30),
+        maxMB: user('storage.maxMB', 200),
+      },
       stories: { branchPattern: c.get('stories.branchPattern', 'feature/{id}-{title}') },
       decisions: { log: user('decisions.log', true) },
       mcp: {
@@ -97,6 +104,9 @@ function activate(context) {
       'summarizer.model',
       'summarizer.baseUrl',
       'maxTranscriptChars',
+      'storage.compressAfterDays',
+      'storage.keepVersionsDays',
+      'storage.maxMB',
       'redact.enabled',
       'redact.extraPatterns',
       'decisions.log',
@@ -122,7 +132,7 @@ function activate(context) {
     cwd,
     config,
     getApiKey,
-    openFile: (file) => vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true }),
+    openFile: (file) => (isPacked(file) ? vscode.commands.executeCommand('carrycontext.openPacked', file) : vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true })),
     createHandoff: (chat) => {
       const adapter = getProvider(chat.provider);
       return adapter ? run('Create handoff', () => compact([{ adapter, ref: chat.ref }], 'vscode:search')) : undefined;
@@ -188,6 +198,7 @@ function activate(context) {
       output.appendLine(`[warn] ${res.warning}`);
       vscode.window.showWarningMessage(`CarryContext: ${res.warning}`);
     }
+    if (res.storage && 'warning' in res.storage && res.storage.warning) vscode.window.showWarningMessage(`CarryContext: ${res.storage.warning}`);
     if (open) await vscode.window.showTextDocument(vscode.Uri.file(res.sessionFile), { preview: true });
     return res;
   }
@@ -327,6 +338,7 @@ function activate(context) {
         { label: '$(arrow-right) Move a Question…', detail: 'Take a question out of its chat: to a new chat, another branch, or nowhere', command: 'carrycontext.moveQuestion' },
         { label: '$(rocket) Start Stories in Their Own Folders…', detail: 'A branch, folder and window for each story, from its base', command: 'carrycontext.startStories' },
         { label: '$(archive) Back Up Now', detail: 'Copy this project’s handoffs and usage to your backup folder', command: 'carrycontext.backupNow' },
+        { label: '$(database) Show Storage Use', detail: 'Where the saved handoffs, graph and backups take space, and what a cleanup would free', command: 'carrycontext.storageUse' },
         { label: '$(history) Restore From Backup…', detail: 'Put a daily backup back (what’s there now is backed up first)', command: 'carrycontext.restoreBackup' },
         { label: '$(clippy) Copy Resume Prompt', command: 'carrycontext.copyResumePrompt' },
         { label: '$(graph) Usage Report', detail: 'Tokens, models, active time and estimated cost, from the logs on this computer', command: 'carrycontext.usageReport' },
@@ -491,16 +503,18 @@ function activate(context) {
       const dir = cwd();
       const file = item?.resourceUri?.fsPath;
       if (!dir || !file) return;
-      fs.copyFileSync(file, paths(dir).handoff);
+      const text = readHandoffText(file); // a compressed or archived version too
+      if (text === null) return vscode.window.showWarningMessage('CarryContext: that handoff could not be read.');
+      fs.writeFileSync(paths(dir).handoff, text);
       syncTargets(dir, config());
       refreshStatus();
-      vscode.window.showInformationMessage(`CarryContext: "${path.basename(file, '.md')}" is now the latest handoff for every provider.`);
+      vscode.window.showInformationMessage(`CarryContext: "${path.basename(logicalName(file), '.md')}" is now the latest handoff for every provider.`);
     },
 
     'carrycontext.copyHandoff': async (item) => {
       const dir = cwd();
       const file = item?.resourceUri?.fsPath || (dir && paths(dir).handoff);
-      const text = file && readText(file);
+      const text = file && readHandoffText(file);
       if (!text) return;
       await vscode.env.clipboard.writeText(text);
       vscode.window.showInformationMessage('Handoff copied. Paste it into any LLM chat.');
@@ -681,7 +695,7 @@ function activate(context) {
       pick.onDidAccept(() => {
         const file = /** @type {{file?: string} | undefined} */ (pick.selectedItems[0])?.file;
         pick.hide();
-        if (file) vscode.window.showTextDocument(vscode.Uri.file(file));
+        if (file) isPacked(file) ? vscode.commands.executeCommand('carrycontext.openPacked', file) : vscode.window.showTextDocument(vscode.Uri.file(file));
       });
       pick.onDidHide(() => pick.dispose());
       pick.show();
@@ -758,6 +772,7 @@ function activate(context) {
   };
 
   for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, fn));
+  storageFeature.register(context, { cwd, config, output, refresh: refreshStatus });
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {

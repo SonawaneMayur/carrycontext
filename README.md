@@ -41,6 +41,7 @@ To package it: `npx @vscode/vsce package`, then install the `.vsix` file.
 | **Create Handoff From a Specific Session…** | Pick one or more sessions by hand |
 | **Start Stories in Their Own Folders…** | A branch from the story's base, a folder next to the project (a git worktree) and a new window with a new chat, for each story (see [Working on several stories at once](#working-on-several-stories-at-once)) |
 | **Back Up Now** / **Restore From Backup…** | Copy this project's handoffs and usage to your backup folder, or put a backup back (see [Backups](#backups)) |
+| **Show Storage Use** / **Clean Up Now** | Where the saved handoffs, lineage graph and backups take space, and what a cleanup would free; Clean Up Now shows what it will change before it does anything (see [Storage](#storage)) |
 | **Move a Question to Another Chat…** | Take a question, and the replies to it, out of the chat you asked it in: to a new chat, into another branch's handoff, or nowhere (see [Moving a question](#moving-a-question)) |
 | **Switch To Provider…** | Optionally refreshes the handoff, writes it where the chosen provider looks, then opens that tool with a "resume from handoff" prompt |
 | **Install Claude Code Hooks** | Refreshes the handoff on compact and session end, and loads it into new sessions |
@@ -131,9 +132,22 @@ Nothing in the folder you're in is switched, stashed, committed or deleted.
 
 ## Backups
 
-Once a day, the first time CarryContext runs, it copies the project's handoffs per branch, their versions and the usage ledger to `~/.carrycontext/backups/<project>-<id>/<date>/`, a folder only you can read, and keeps the newest 7. **Back Up Now** makes one any time. **Restore From Backup…** puts one back after backing up what's there now, so a restore can be undone. Claude Code's own chat logs aren't copied; the handoffs and the ledger keep what CarryContext needs.
+Once a day, the first time CarryContext runs, it copies the project's handoffs per branch, their versions, the lineage graph, the decision logs and the usage ledger into one compressed file, `~/.carrycontext/backups/<project>-<id>/<date>.tar.gz` (any `tar -xzf` opens it), in a folder only you can read, and keeps the newest 7. Backups made by older versions are folders; they still restore. **Back Up Now** makes one any time. **Restore From Backup…** puts one back after backing up what's there now, so a restore can be undone. Claude Code's own chat logs aren't copied; the handoffs and the ledger keep what CarryContext needs.
 
 Set `carrycontext.backup.folder` to choose another folder (CarryContext warns if it syncs to iCloud, Dropbox, OneDrive or Google Drive, which would upload conversation summaries) and `carrycontext.backup.keep` for how many to keep (0 turns them off). Both are user settings, so a cloned repo can't redirect your backups.
+
+## Storage
+
+Saved handoffs would grow without end, and searching re-reads them, so CarryContext thins them out as they age. A session's **latest** handoff always stays a plain `.md` file; the rules below touch only its earlier versions and finished branches:
+
+- Earlier versions older than `carrycontext.storage.compressAfterDays` (default 7) become `.md.gz`, about 5 times smaller. The panel, search, the MCP tools and the chat read them as before.
+- Earlier versions older than `carrycontext.storage.keepVersionsDays` (default 30) are deleted. `carrycontext.handoffLimit` still caps how many versions a session keeps.
+- A branch that was merged into the base branch, or deleted, and has had no handoff for 14 days has its handoffs moved into one file, `handoffs/_archive/<branch>.jsonl.gz`. It stays in the panel under **Older branches**; opening one of its handoffs shows that handoff in a read-only tab.
+- Over `carrycontext.storage.maxMB` (default 200), compressed versions and then archived ones are deleted, oldest first. If the limit still can't be met, you get one warning.
+
+Never removed, whatever the settings: each session's latest handoff, the lineage graph, the decision logs and the usage ledger. Every handoff that is deleted or archived leaves a marker in the lineage graph, so a chain of sessions stays connected.
+
+This runs after a handoff is saved, at most once an hour, and never alongside another cleanup. **Show Storage Use** breaks down the store (latest, versions, compressed, archives, graph, decisions, usage, backups) and says what the next cleanup would free; **Clean Up Now** shows that preview and asks before it changes anything. The three settings are user settings, so a cloned repo can't make your handoffs expire sooner.
 
 ## Moving a question
 

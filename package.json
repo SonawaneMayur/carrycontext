@@ -104,6 +104,16 @@
         "category": "CarryContext"
       },
       {
+        "command": "carrycontext.storageUse",
+        "title": "Show Storage Use",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.cleanUp",
+        "title": "Clean Up Now",
+        "category": "CarryContext"
+      },
+      {
         "command": "carrycontext.switchProvider",
         "title": "Switch To Provider…",
         "category": "CarryContext",
@@ -326,7 +336,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Where daily backups of CarryContext's data go (handoffs per branch, their versions, the usage ledger). Empty means ~/.carrycontext/backups. Avoid a folder synced to iCloud, Dropbox, OneDrive or Google Drive: handoffs hold conversation summaries."
+          "description": "Where daily backups of CarryContext's data go (handoffs per branch, their versions, the usage ledger). Empty means ~/.carrycontext/backups. Each backup is one compressed .tar.gz file. Avoid a folder synced to iCloud, Dropbox, OneDrive or Google Drive: handoffs hold conversation summaries."
         },
         "carrycontext.backup.keep": {
           "type": "number",
@@ -334,6 +344,27 @@
           "minimum": 0,
           "scope": "machine",
           "description": "How many daily backups to keep. 0 turns backups off."
+        },
+        "carrycontext.storage.compressAfterDays": {
+          "type": "number",
+          "default": 7,
+          "minimum": 0,
+          "scope": "machine",
+          "description": "Earlier versions of a handoff older than this many days are compressed (.md.gz, about 5 times smaller). A session's latest handoff always stays a plain .md file. Everything reads compressed handoffs as before."
+        },
+        "carrycontext.storage.keepVersionsDays": {
+          "type": "number",
+          "default": 30,
+          "minimum": 1,
+          "scope": "machine",
+          "description": "Earlier versions of a handoff older than this many days are deleted. A session's latest handoff is never deleted, and lineage keeps a marker for each deleted version. carrycontext.handoffLimit still caps the number of versions."
+        },
+        "carrycontext.storage.maxMB": {
+          "type": "number",
+          "default": 200,
+          "minimum": 1,
+          "scope": "machine",
+          "description": "Size limit of CarryContext's store in this project. Over it, compressed and then archived earlier versions are deleted, oldest first. Each session's latest handoff, the lineage graph, the decision logs and the usage ledger are never deleted; if the limit still can't be met you get one warning."
         },
         "carrycontext.stories.branchPattern": {
           "type": "string",

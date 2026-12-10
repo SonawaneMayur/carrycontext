@@ -12,6 +12,7 @@ const { writeFile, readText, readJson, mtime, upsertManagedBlock, rel } = requir
 const { sanitize } = require('./sanitize');
 const { redactSecrets } = require('../security/secrets');
 const { listSaved, catalog, pruneHistory, MOVED_SESSION } = require('./catalog');
+const { afterSave: tidyStore, forgetHandoffs, readHandoffText } = require('./storage');
 const { SECTIONS, parseSections, heuristicSections, compactionSummary, llmSections, shortText, mergeDecisions, extractFacts } = require('./summarize');
 const { verifyClaims, countClaims, renderClaims, summaryLine } = require('./claims');
 const {
@@ -444,7 +445,9 @@ async function writeBranchHandoff({ cwd, branch, current, messages, sessions, so
       lineage.error ||= e.message;
     }
   }
-  return { doc, sessionFile, warning, summarizer, branch, verification: counts };
+  // Storage tiers (compress, delete, archive): at most once an hour, never fails the save.
+  const storage = tidyStore(cwd, config);
+  return { doc, sessionFile, warning, summarizer, branch, verification: counts, storage };
 }
 
 /**
@@ -707,7 +710,7 @@ function otherSessions(cwd, branch, sources, config) {
     .filter((s) => s.key !== key && s.at >= since && s.title !== MOVED)
     .slice(0, OTHER_SESSIONS)
     .map((s) => {
-      const text = readText(s.file) || '';
+      const text = readHandoffText(s) || '';
       const msgs = [...text.split(/\n## /)[0].matchAll(/\((\d+) msgs\)/g)].reduce((n, m) => n + Number(m[1]), 0);
       const state = stoppedAt(parseSections(text)['Current state']);
       const when = `${new Date(s.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -796,8 +799,10 @@ function saveHandoff(cwd, doc, config, branch, fileName) {
   const sessionFile = path.join(bp.saved, fileName);
   writeFile(bp.handoff, doc);
   writeFile(sessionFile, doc);
-  // The limit counts each session's versions, and every session keeps its latest.
-  pruneHistory(cwd, branch ? branchSlug(branch) : null, Number(config.handoffLimit) || 50);
+  // The limit counts each session's versions, and every session keeps its latest. The versions it
+  // removes are marked removed in the lineage graph, so lineage through them still connects.
+  const limit = Number(config.handoffLimit) || 50;
+  forgetHandoffs(cwd, pruneHistory(cwd, branch ? branchSlug(branch) : null, limit), `over the limit of ${limit} versions`);
   ensureGitignore(cwd);
   if (!branch) syncTargets(cwd, config, doc);
   return sessionFile;
@@ -853,8 +858,8 @@ function resumePrompt(cwd, providerId) {
 // Handoffs can contain anything from a conversation, so they stay out of git for now. So does
 // usage.json, which holds the start of your most expensive questions.
 // decisions.jsonl and *.lock: the decision log outside git and its lock, like the handoffs.
-// graph/: the lineage graph, which holds session titles and file names.
-const GITIGNORED = ['handoff.md', 'handoffs/', 'branches/', 'inbox/', 'requests/', 'start-chat', 'state.json', 'hook.log', 'usage.json', 'decisions.jsonl', '*.lock', 'graph/'];
+// graph/: the lineage graph, which holds session titles and file names. storage.json: when the last cleanup ran.
+const GITIGNORED = ['handoff.md', 'handoffs/', 'branches/', 'inbox/', 'requests/', 'start-chat', 'state.json', 'hook.log', 'usage.json', 'decisions.jsonl', '*.lock', 'graph/', 'storage.json'];
 
 /** Add any missing entries; lines the user added are kept. */
 function ensureGitignore(cwd) {

@@ -18,11 +18,17 @@ const { mainFolder } = require('./git');
  * @property {{enabled: boolean}} verify   check the session's claims against git and recorded results
  * @property {{showCost: boolean, prices: Record<string, Price>, machineWatts: number, electricityPrice: number}} usage   token stats (see src/core/usage.js)
  * @property {{folder: string, keep: number}} backup   daily copies of the shared store ('' = ~/.carrycontext/backups; keep 0 = off)
+ * @property {StorageConfig} storage   how the saved handoffs shrink as they age (see src/core/storage.js)
  * @property {{branchPattern: string}} stories   branch name for a new story: {id} and {title} are filled in
  * @property {{log: boolean}} decisions   append-only, hash-chained decision log beside each handoff (see src/core/decisions.js)
  * @property {McpConfig} mcp   local MCP server (see src/mcp/)
  * @property {PrNotesConfig} prNotes   "why" section for pull requests (see src/core/prnote.js)
  * @property {AuditConfig} audit   secret audit of assistant logs (see src/security/audit.js)
+ *
+ * @typedef {Object} StorageConfig
+ * @property {number} compressAfterDays   earlier versions older than this are gzip-compressed
+ * @property {number} keepVersionsDays    earlier versions older than this are deleted
+ * @property {number} maxMB               when the store is bigger, compressed then archived versions are deleted, oldest first
  *
  * @typedef {Object} McpConfig
  * @property {boolean} enabled
@@ -58,6 +64,7 @@ const DEFAULTS = {
   verify: { enabled: true },
   usage: { showCost: true, prices: {}, machineWatts: 15, electricityPrice: 0 },
   backup: { folder: '', keep: 7 },
+  storage: { compressAfterDays: 7, keepVersionsDays: 30, maxMB: 200 },
   stories: { branchPattern: 'feature/{id}-{title}' },
   decisions: { log: true },
   mcp: { enabled: true, tools: {}, maxResultChars: 20000, allowedProjects: [] },
@@ -72,10 +79,11 @@ const DEFAULTS = {
  * never from a project's .carrycontext/config.json. Otherwise a cloned repo could redirect
  * summaries, and the API key sent with them, to its own server.
  */
-// backup: a repo mustn't point your backups at a synced folder. decisions, audit: a repo mustn't
+// backup: a repo mustn't point your backups at a synced folder. storage: a repo mustn't make your
+// saved handoffs expire sooner. decisions, audit: a repo mustn't
 // switch off the protections that check its own history or hide findings. mcp: which projects and
 // tools an assistant may read is yours to decide, not the repo's.
-const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'decisions', 'mcp', 'audit'];
+const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'storage', 'decisions', 'mcp', 'audit'];
 
 const dataDir = (cwd) => path.join(cwd, '.carrycontext');
 /**
@@ -133,6 +141,12 @@ function normalizeConfig(raw) {
     backup: {
       folder: typeof c.backup?.folder === 'string' ? c.backup.folder.trim() : DEFAULTS.backup.folder,
       keep: clamp(c.backup?.keep, 0, 365, DEFAULTS.backup.keep),
+    },
+    storage: {
+      compressAfterDays: clamp(c.storage?.compressAfterDays, 0, 3650, DEFAULTS.storage.compressAfterDays),
+      // At least a day: 0 would delete every earlier version at the next cleanup.
+      keepVersionsDays: clamp(c.storage?.keepVersionsDays, 1, 3650, DEFAULTS.storage.keepVersionsDays),
+      maxMB: clamp(c.storage?.maxMB, 1, 1000000, DEFAULTS.storage.maxMB),
     },
     stories: {
       branchPattern: typeof c.stories?.branchPattern === 'string' && c.stories.branchPattern.includes('{id}') ? c.stories.branchPattern : DEFAULTS.stories.branchPattern,
