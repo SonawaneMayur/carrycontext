@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { sandbox, hasGit, git, read } = require('./helpers/env');
+const { sandbox, hasGit, git, read, readBackup } = require('./helpers/env');
 const { writeClaude } = require('./helpers/sessions');
 const { FAKE_SECRETS } = require('./helpers/fakeSecrets');
 
@@ -166,7 +166,7 @@ test('backups include the log kept outside git', () => {
   const cwd = env.project();
   d.appendDecisions(cwd, config(), null, [{ text: 'Back me up please', source: 's' }]);
   const res = backup(cwd, config(), { force: true });
-  assert.match(read(path.join(res.dir, 'decisions.jsonl')), /Back me up please/);
+  assert.match(readBackup(res.dir, 'decisions.jsonl'), /Back me up please/);
 });
 
 test('CLI: decisions prints the log, --json the entries, --verify exits 1 when it was changed', () => {

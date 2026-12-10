@@ -14,16 +14,21 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const readline = require('readline');
+const zlib = require('zlib');
+const { Readable } = require('stream');
 const { storeDir, dataDir } = require('../core/config');
 const { projectBackups, backupRoot } = require('../core/backup');
 const { walkFiles, tildify } = require('../core/util');
+const { readBundle } = require('../core/bundle');
 const { listProviders } = require('../providers');
 const { findSecrets, maskSecret } = require('./secrets');
 
-const STORE_FILES = /\.(md|mdc|json|jsonl|log|txt)$/;
+// Compressed handoffs, archives and backup bundles hold the same text as the files above, so they are read too.
+const STORE_FILES = /\.(md|mdc|json|jsonl|log|txt)(\.gz)?$|\.tar\.gz$/;
+const BUNDLE = /\.tar\.gz$/;
 const MAX_LOCATIONS = 20; // per secret in the report; the count covers all
 const PRIVATE_KEY_HEADER = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
-const JSON_FILE = /\.jsonl?$/;
+const JSON_FILE = /\.jsonl?(\.gz)?$/;
 const JSON_ESCAPE = /\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g;
 const UNESCAPED = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 
@@ -135,22 +140,29 @@ async function runAudit(cwd, config, { all = false, onProgress = () => {}, isCan
     const stats = (result.bySource[target.source] ||= { files: 0, occurrences: 0 });
     stats.files++;
     result.filesScanned++;
-    const decode = JSON_FILE.test(target.file);
     try {
-      await scanFile(target.file, (line, lineNo) => {
-        for (const hit of lineHits(decode ? decodeJsonLine(line) : line, extra)) {
-          const key = crypto.createHmac('sha256', runKey).update(hit.value).digest('hex');
-          let secret = groups.get(key);
-          if (!secret) {
-            secret = { id: '', type: hit.id, masked: maskSecret(hit), count: 0, locations: [] };
-            groups.set(key, secret);
+      // A backup bundle holds many files; each is read like the plain file it was.
+      const parts = BUNDLE.test(target.file) ? readBundle(target.file, { maxBytes }).filter((e) => STORE_FILES.test(e.name)) : [{ name: '', data: null }];
+      for (const part of parts) {
+        const where = part.name ? `${target.file}#${part.name}` : target.file;
+        const decode = JSON_FILE.test(part.name || target.file);
+        const onLine = (line, lineNo) => {
+          for (const hit of lineHits(decode ? decodeJsonLine(line) : line, extra)) {
+            const key = crypto.createHmac('sha256', runKey).update(hit.value).digest('hex');
+            let secret = groups.get(key);
+            if (!secret) {
+              secret = { id: '', type: hit.id, masked: maskSecret(hit), count: 0, locations: [] };
+              groups.set(key, secret);
+            }
+            secret.count++;
+            stats.occurrences++;
+            result.occurrences++;
+            if (secret.locations.length < MAX_LOCATIONS) secret.locations.push({ file: tildify(where), line: lineNo, source: target.source, kind: target.kind });
           }
-          secret.count++;
-          stats.occurrences++;
-          result.occurrences++;
-          if (secret.locations.length < MAX_LOCATIONS) secret.locations.push({ file: tildify(target.file), line: lineNo, source: target.source, kind: target.kind });
-        }
-      });
+        };
+        if (part.data) await scanText(part.data.toString('utf8'), onLine);
+        else await scanFile(target.file, onLine);
+      }
     } catch (e) {
       result.skipped.push({ file: tildify(target.file), reason: `could not be read (${e.code || 'error'})` });
     }
@@ -162,15 +174,26 @@ async function runAudit(cwd, config, { all = false, onProgress = () => {}, isCan
   return result;
 }
 
-/** Call onLine for each line of a file, streamed, so a large transcript never sits in memory whole. */
+/** Call onLine for each line of a file, streamed, so a large transcript never sits in memory whole. A .gz file is unpacked as it is read. */
 function scanFile(file, onLine) {
+  const source = fs.createReadStream(file);
+  if (!file.endsWith('.gz')) return scanStream(source, onLine);
+  const gunzip = zlib.createGunzip();
+  source.on('error', (e) => gunzip.destroy(e));
+  return scanStream(source.pipe(gunzip), onLine);
+}
+
+/** Call onLine for each line of a text held in memory. */
+const scanText = (text, onLine) => scanStream(Readable.from([text]), onLine);
+
+function scanStream(input, onLine) {
   return new Promise((resolve, reject) => {
-    const stream = fs.createReadStream(file, { encoding: 'utf8' });
-    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    input.setEncoding('utf8');
+    const rl = readline.createInterface({ input, crlfDelay: Infinity });
     let n = 0;
     rl.on('line', (line) => onLine(line, ++n));
     rl.on('close', resolve);
-    stream.on('error', reject);
+    input.on('error', reject);
   });
 }
 

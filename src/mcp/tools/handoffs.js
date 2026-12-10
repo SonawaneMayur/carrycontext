@@ -5,8 +5,11 @@ const { paths, branchPaths } = require('../../core/handoff');
 const { catalog, search } = require('../../core/catalog');
 const { currentBranch } = require('../../core/git');
 const { readText, rel } = require('../../core/util');
+const { isPacked } = require('../../core/pack');
 
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+/** Where a saved handoff is, for a listing: its path, marked when it is compressed or in an archive. */
+const where = (cwd, file) => `${rel(cwd, file)}${isPacked(file) ? (file.endsWith('.md.gz') ? ', compressed' : ', archived') : ''}`;
 const branchNames = (cwd) => catalog(cwd).map((b) => b.name).filter(Boolean);
 
 registerTool({
@@ -33,7 +36,7 @@ registerTool({
 registerTool({
   name: 'list_handoffs',
   title: 'List saved handoffs',
-  description: 'Saved handoffs by branch, newest first: one line per session with its title, what it was doing, when, which assistants, and verification counts.',
+  description: 'Saved handoffs by branch, newest first: one line per session with its title, what it was doing, when, which assistants, and verification counts. Handoffs of finished branches may be archived; they are listed and searched like the others.',
   properties: {
     branch: { type: 'string', description: 'Only this branch.', maxLength: 250 },
     limit: { type: 'integer', description: 'Most sessions to list (default 20).', minimum: 1, maximum: 200 },
@@ -51,7 +54,7 @@ registerTool({
         const v = s.verification;
         const checks = v ? ` · ✅ ${v.verified} ⚠️ ${v.unverified} ❌ ${v.contradicted}` : '';
         const versions = s.versions.length > 1 ? ` · ${s.versions.length} versions` : '';
-        lines.push(`- **${s.title || 'untitled'}**: ${s.description || s.goal || ''} _(${day(s.at)} · ${s.providers.join(', ') || 'unknown'}${versions}${checks} · ${rel(project.cwd, s.file)})_`);
+        lines.push(`- **${s.title || 'untitled'}**: ${s.description || s.goal || ''} _(${day(s.at)} · ${s.providers.join(', ') || 'unknown'}${versions}${checks} · ${where(project.cwd, s.file)})_`);
         left--;
       }
     }
@@ -75,7 +78,7 @@ registerTool({
     if (!hits.length) return `No saved handoff in ${project.name} contains every word of "${query}".`;
     return [
       `# Handoffs matching "${query}" · ${project.name}`,
-      ...hits.map((h) => `- **${h.session.title || 'untitled'}** on ${h.branch.name || '(no branch)'}, ${day(h.at)} (${rel(project.cwd, h.file)}): ${h.snippet}`),
+      ...hits.map((h) => `- **${h.session.title || 'untitled'}** on ${h.branch.name || '(no branch)'}, ${day(h.at)} (${where(project.cwd, h.file)}): ${h.snippet}`),
     ].join('\n');
   },
 });

@@ -221,3 +221,36 @@ test('a session the graph knows nothing of gets no lineage rows, whatever the re
   const noFolder = new HandoffTree(() => undefined, () => DEFAULTS, () => false);
   assert.equal(noFolder.links(session.session), null);
 });
+
+test('an archived branch is still listed under "Older branches"; its handoffs open as read-only documents', { skip: !hasGit && 'git missing' }, async () => {
+  const cwd = env.project({ git: true });
+  await save(cwd, 'spike', 'Prototype the importer', { title: 'Importer', branch: 'spike/import' });
+  await save(cwd, 'spike', 'Cover the importer with tests', { title: 'Importer', branch: 'spike/import' });
+  await save(cwd, 'main-work', 'Set up the skeleton', { title: 'Skeleton', branch: 'main' });
+  const old = (Date.now() - 20 * 86400000) / 1000;
+  for (const { file, branch } of h.listSavedHandoffs(cwd)) if (branch === 'spike__import') fs.utimesSync(file, old, old);
+  const storage = require('../src/core/storage');
+  const report = storage.cleanup(cwd, DEFAULTS, { finished: (b) => b === 'spike/import' });
+  assert.equal(report.archived.branches, 1);
+  assert.ok(!fs.existsSync(`${cwd}/.carrycontext/handoffs/spike__import`));
+
+  const tree = panel(cwd);
+  const root = await tree.getChildren();
+  assert.deepEqual(labels(root).filter((l) => l !== 'Usage' && l !== 'Recent conversations'), ['Latest handoff · main', 'main', 'Older branches (1)']);
+  const older = root.find((r) => /^Older branches/.test(r.label));
+  const [branch] = await tree.getChildren(older);
+  assert.equal(branch.label, 'spike/import');
+  const [session] = await tree.getChildren(branch);
+  assert.equal(session.label, 'Importer');
+  assert.equal(session.command.command, 'carrycontext.openPacked', 'not a file an editor can open');
+  const [address] = session.command.arguments;
+  assert.match(require('../src/core/storage').readHandoffText(address), /Cover the importer with tests/);
+  // The menus match /^handoffFile\b/; a session with a tag or a session id is also 'resumable' (T2).
+  assert.match(session.contextValue, /^handoffFile\b/, 'copy and "use as latest" still work on it');
+  const [earlier] = await tree.getChildren(session);
+  assert.equal(earlier.command.command, 'carrycontext.openPacked');
+  assert.match(require('../src/core/storage').readHandoffText(earlier.command.arguments[0]), /Prototype the importer/);
+  // Hover text reads the archived handoff too, and a search result can still be found in the list.
+  assert.match((await tree.resolveTreeItem(session)).tooltip.value, /Importer/);
+  assert.equal((await tree.findHandoff(address)).id, session.id);
+});

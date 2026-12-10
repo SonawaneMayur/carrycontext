@@ -11,6 +11,7 @@ const path = require('path');
 const { catalog } = require('./catalog');
 const { storeDir, dataDir } = require('./config');
 const { readText } = require('./util');
+const { readHandoffText, handoffStamp, isPacked, ARCHIVE_DIR } = require('./pack');
 const { getProvider } = require('../providers');
 
 /** Per session; keeps memory bounded for very long chats (the newest part is kept). */
@@ -90,11 +91,12 @@ async function chatDoc(adapter, ref) {
  * its sections are searched; other files keep their newest part when very large.
  */
 const cachedText = (file) => {
-  const stamp = stampOf(file);
+  // A compressed or archived handoff is read through pack.js; an archive's stamp covers all its handoffs.
+  const stamp = handoffStamp(file);
   const hit = fileCache.get(file);
   if (hit && hit.stamp === stamp) return hit.text;
-  const doc = readText(file) || '';
-  const body = file.endsWith('.md') && isHandoff(doc) ? doc.indexOf('\n## ') : -1;
+  const doc = readHandoffText(file) || '';
+  const body = (file.endsWith('.md') || isPacked(file)) && isHandoff(doc) ? doc.indexOf('\n## ') : -1;
   const text = body >= 0 ? doc.slice(body + 1) : doc.length > MAX_DOC_CHARS ? doc.slice(-MAX_DOC_CHARS) : doc;
   fileCache.set(file, { stamp, text });
   return text;
@@ -132,7 +134,8 @@ function storeFiles(cwd) {
     for (const e of entries) {
       const full = path.join(dir, e.name);
       // graph/: the lineage graph and its snapshot, records rather than text to search.
-      if (e.isDirectory() && depth < MAX_STORE_DEPTH && !(depth === 0 && e.name === 'graph')) walk(full, depth + 1);
+      // handoffs/_archive: reached through the catalog, which lists each archived handoff.
+      if (e.isDirectory() && depth < MAX_STORE_DEPTH && !(depth === 0 && e.name === 'graph') && e.name !== ARCHIVE_DIR) walk(full, depth + 1);
       else if (e.isFile() && STORE_EXTENSIONS.has(path.extname(e.name))) out.push(full);
     }
   };

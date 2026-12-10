@@ -175,6 +175,28 @@ check('Copy Tag and Copy Session ID put the values on the clipboard', async () =
   await waitFor(async () => (await vscode.env.clipboard.readText()) === id, 'the session id on the clipboard');
 });
 
+check('Show Storage Use opens the breakdown', async () => {
+  // Not awaited: with something to clean up it also offers a button, which stays open.
+  vscode.commands.executeCommand('carrycontext.storageUse');
+  await waitFor(() => vscode.window.activeTextEditor?.document.getText().startsWith('# CarryContext storage'), 'the storage report');
+  const text = vscode.window.activeTextEditor.document.getText();
+  for (const row of ['Latest handoffs', 'Compressed versions', 'Archives', 'Lineage graph', 'Backups']) assert.ok(text.includes(row), `no "${row}" row`);
+});
+
+check('a compressed handoff opens as a read-only document with its text', async () => {
+  const zlib = require('zlib');
+  const file = path.join(project, '.carrycontext', 'handoffs', 'older.md.gz');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, zlib.gzipSync('# An earlier version\n\nCompressed on disk.\n'));
+  await vscode.commands.executeCommand('carrycontext.openPacked', file);
+  const doc = vscode.window.activeTextEditor.document;
+  assert.equal(doc.uri.scheme, 'carrycontext-packed');
+  assert.match(doc.getText(), /Compressed on disk\./);
+  await vscode.commands.executeCommand('carrycontext.openPacked', '/etc/passwd'); // not a packed handoff: ignored
+  assert.equal(vscode.window.activeTextEditor.document.uri.scheme, 'carrycontext-packed');
+  fs.rmSync(file, { force: true });
+});
+
 async function run() {
   let failed = 0;
   for (const { name, fn } of checks) {

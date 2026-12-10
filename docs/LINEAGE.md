@@ -25,7 +25,7 @@ The same key gives the same tag on any computer. A tag written in a handoff, a p
 | `task` | `task:<plan id>:<task id>` | `task:lineage-2026-12:T1` → `cc-8583p0` |
 | `thread` | `thread:<uuid>` | |
 | `external` | `external:<url or uuid>` | |
-| `handoff` | `handoff:<file relative to the store>` | `handoff:branches/main/handoffs/claude-x--y.md` |
+| `handoff` | `handoff:<file relative to the store>` | `handoff:handoffs/main/claude-x--y.md` |
 
 **Collisions.** If the 6-character tag is already taken by a node with another key, the newer node gets the 8-character tag (the same rule with *i* = 0…7, so it starts with the 6-character one). The node that had the tag first keeps it.
 
@@ -346,6 +346,24 @@ Under a session row in the Handoffs list, when the graph knows the session: **Co
 | `depth` | steps to follow, 1 to 5 (default 3) |
 
 It answers in Markdown: the node (tag, title, kind, provider, branch, date), for a session its parent, children, task and related sessions as a handoff's Lineage section shows them, then **Came from** and **Led to**, each node with how it is joined (`continues`, `forks`, `merges`, `part_of`; guesses say *linked automatically* with their confidence). Nothing is followed twice, so a cycle ends the walk. An unknown or malformed tag, an ambiguous 8-character id, a path outside the project, or the wrong combination of arguments gives an error that says what to give.
+
+## Removed handoffs: the storage tiers
+
+Saved handoffs are compressed, deleted and archived as they age ([src/core/storage.js](../src/core/storage.js)). The graph is what keeps lineage intact through that: **every handoff that is deleted or archived gets a `tombstone` record** (reason below), and its node and edges stay. `ancestors`, `descendants` and `neighbors` still go through it; `getNode` returns it with `tombstone` set; `nodes()` leaves it out unless `includeTombstoned`. A handoff that is only compressed is not removed and gets no tombstone.
+
+A handoff node's key is `handoff:<file relative to the store>`, always the `.md` name as first saved (`handoffs/<branch folder>/<name>.md`, or `handoffs/<name>.md` outside git), whatever form the file has now. Its `file` attribute is the same path.
+
+| Reason | When |
+|---|---|
+| `deleted: older than <n> days` | an earlier version past `carrycontext.storage.keepVersionsDays` |
+| `deleted: over the limit of <n> versions` | an earlier version past `carrycontext.handoffLimit`, when saving or at cleanup |
+| `deleted: over the storage limit of <n> MB` | compressed or archived earlier versions deleted to get under `carrycontext.storage.maxMB` |
+| `archived: handoffs/_archive/<branch folder>.jsonl.gz` | moved with the rest of a finished branch's handoffs |
+| `deleted: removed before the storage tiers (version limit)` | a node whose file is in no form any more, found at cleanup: versions deleted by an older CarryContext |
+
+Writing the same handoff again brings the node back (a newer write undoes a tombstone, as for any node). A session's **latest** handoff is never removed, so a session's own node is never tombstoned by storage.
+
+**Where a handoff can be.** Plain `handoffs/<branch>/<name>.md`; compressed `<name>.md.gz` (the same bytes, the same modification time); or archived, in `handoffs/_archive/<branch>.jsonl.gz` (one `{file, at, meta, text}` line per handoff) with `<branch>.index.json.gz` beside it (the same lines without `text`, so listing never unpacks the archive). An archived handoff is addressed as `<archive path>#<name>.md`. [src/core/pack.js](../src/core/pack.js) reads and writes these; `readHandoffText(entry)` is the one way to read a handoff in any form.
 
 ## Adding a storage engine
 
