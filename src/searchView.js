@@ -4,9 +4,14 @@
 // Results quote chat text, so the page renders them with textContent, never as HTML. The page
 // only sends back a query or a result key; files are looked up here, so it can't name one to
 // open. No 'vscode' import, so it can be tested without VS Code.
+//
+// Ask AI is a chat: each question is answered from the project's knowledge (src/core/chat) with
+// the earlier questions of the thread as context, until New chat. The thread lives only in this
+// object's memory; nothing about it is written to disk.
 const crypto = require('crypto');
-const { buildIndex, searchIndex, askSessions } = require('./core/search');
-const { getLlm } = require('./llm');
+const { buildIndex, searchIndex } = require('./core/search');
+const { chooseModel } = require('./core/chat/models');
+const { ask, turnOf } = require('./core/chat/answer');
 const { ago } = require('./core/util');
 
 /** How long an index is reused before chats are checked for changes again. */
@@ -25,7 +30,11 @@ const MAX_QUERY = 200;
  * @property {(found: {keys: string[], files: string[], words: string[]} | null) => any} [highlight]
  *   highlight the matches in the Handoffs list and open up their parents; null clears it
  * @property {(line: string) => void} [log]
+ * @property {Partial<import('./core/chat/models').ChooseOptions>} [models]   for tests: fake model clients
  */
+
+/** What the Ask button says it asks, per carrycontext.chat.model. */
+const ASK_LABELS = { auto: 'AI', 'vscode-lm': "VS Code's model", summarizer: 'the summarizer', apple: "Apple's on-device model", ollama: 'Ollama' };
 
 class SearchView {
   /** @param {SearchDeps} deps */
@@ -40,6 +49,18 @@ class SearchView {
     /** @type {Promise<import('./core/search').Index> | null} */
     this.building = null;
     this.seq = 0;
+    /** @type {import('./core/chat/answer').Answer[]} the chat thread, oldest first; memory only */
+    this.thread = [];
+    /** @type {Map<string, import('./core/chat/context').Source>} citation key -> what it opens */
+    this.cites = new Map();
+    /** @type {import('./core/chat/models').LmAdapter | null} VS Code's language models, when it has them */
+    this.lm = null;
+    this.asking = false;
+  }
+
+  /** VS Code's language models for the chat (src/features/chat.js), or null without the API. */
+  useLanguageModels(lm) {
+    this.lm = lm;
   }
 
   /** Called by VS Code when the view is first shown. */
@@ -54,10 +75,9 @@ class SearchView {
     this.view?.webview.postMessage(message);
   }
 
-  /** The selected summarizer's name, or '' when Ask AI isn't available. */
+  /** Who the Ask button asks. The chat always has a way to answer or to say how to get one. */
   aiLabel() {
-    const provider = this.deps.config().summarizer.provider;
-    return provider === 'none' ? '' : getLlm(provider)?.label || provider;
+    return ASK_LABELS[this.deps.config().chat?.model || 'auto'] || 'AI';
   }
 
   /** Handoffs or settings changed: rebuild the index on the next search. */
@@ -86,24 +106,61 @@ class SearchView {
   async onMessage(m) {
     try {
       if (!m || typeof m.type !== 'string') return;
-      if (m.type === 'ready') return this.post({ type: 'state', ai: this.aiLabel() });
+      if (m.type === 'ready') {
+        this.post({ type: 'state', ai: this.aiLabel() });
+        return this.post({ type: 'thread', turns: this.threadView() });
+      }
       if (m.type === 'search') return await this.search(query(m.q));
       if (m.type === 'ask') return await this.ask(query(m.q));
+      if (m.type === 'newChat') {
+        this.thread = [];
+        this.cites = new Map();
+        return this.post({ type: 'thread', turns: [] });
+      }
+      if (m.type === 'cite') return await this.openCite(m.key);
       const doc = typeof m.key === 'string' ? this.shown.get(m.key) : undefined;
       if (!doc) return;
-      if (m.type === 'open' && doc.handoffFile) {
-        await this.deps.openFile(doc.handoffFile);
-        return await this.deps.reveal?.(doc.handoffFile);
-      }
-      if ((m.type === 'open' || m.type === 'create') && doc.chat) {
-        const saved = await this.deps.createHandoff(doc.chat);
-        this.cache = null;
-        if (saved?.sessionFile) await this.deps.reveal?.(saved.sessionFile);
-      }
+      return await this.openDoc(m.type, doc);
     } catch (e) {
-      this.deps.log?.(`[error] search: ${e.stack || e.message}`);
+      this.deps.log?.(`[error] search: ${e.message}`);
       this.post({ type: 'error', text: e.message });
     }
+  }
+
+  /** Open a result: its handoff, or (from a chat without one) a new handoff. */
+  async openDoc(type, doc) {
+    if (type === 'open' && doc.handoffFile) {
+      await this.deps.openFile(doc.handoffFile);
+      return await this.deps.reveal?.(doc.handoffFile);
+    }
+    if ((type === 'open' || type === 'create') && doc.chat) {
+      const saved = await this.deps.createHandoff(doc.chat);
+      this.cache = null;
+      if (saved?.sessionFile) await this.deps.reveal?.(saved.sessionFile);
+    }
+  }
+
+  /** A citation in the chat: what the answer was given under that tag, never a path from the page. */
+  async openCite(key) {
+    const source = typeof key === 'string' ? this.cites.get(key) : undefined;
+    if (!source) return;
+    if (source.doc) return await this.openDoc('open', source.doc);
+    if (source.file) await this.deps.openFile(source.file);
+  }
+
+  /** The thread as the page shows it: text, and citations by key. */
+  threadView() {
+    this.cites = new Map();
+    return this.thread.map((a, i) => ({
+      q: a.question,
+      model: a.model,
+      parts: a.parts.map((p, j) => {
+        if (p.type === 'text') return { text: p.text };
+        const key = `c${i}-${j}`;
+        this.cites.set(key, p.source);
+        return { cite: key, tag: p.tag, title: p.source.title };
+      }),
+    }));
   }
 
   async search(q) {
@@ -132,25 +189,29 @@ class SearchView {
     await this.deps.highlight(results.length ? found : null);
   }
 
+  /** One question in the chat thread; the earlier ones are its context. */
   async ask(q) {
     if (!q) return;
-    const seq = ++this.seq;
-    const config = this.deps.config();
-    const index = await this.index();
-    const results = searchIndex(index, q);
-    this.post({ type: 'thinking', ai: this.aiLabel() });
-    const apiKey = config.summarizer.provider === 'none' ? undefined : await this.deps.getApiKey(config.summarizer.provider);
-    const { answer, sources } = await askSessions(index, q, results, { config, apiKey, cwd: /** @type {string} */ (this.deps.cwd()) });
-    if (seq !== this.seq) return;
-    this.shown = new Map([...results.map((r, i) => [`r${i}`, r.doc]), ...sources.map((doc, i) => [`a${i + 1}`, doc])]);
-    this.post({
-      type: 'answer',
-      q,
-      text: answer,
-      sources: sources.map((doc, i) => item(`a${i + 1}`, doc, '', false)),
-      items: results.map((r, i) => item(`r${i}`, r.doc, r.snippet, r.partial)),
-    });
-    await this.highlight(results);
+    if (this.asking) return this.post({ type: 'status', text: 'Still answering the last question…' });
+    const cwd = this.deps.cwd();
+    if (!cwd) throw new Error('Open a folder to ask about its sessions.');
+    this.asking = true;
+    try {
+      const seq = ++this.seq;
+      const config = this.deps.config();
+      this.post({ type: 'thinking', ai: this.aiLabel() });
+      const { model } = await chooseModel({ ...this.deps.models, setting: config.chat?.model, lm: this.lm, config, getApiKey: this.deps.getApiKey });
+      this.post({ type: 'thinking', ai: model.label });
+      const index = await this.index();
+      const answer = await ask({ cwd, config, index, question: q, history: this.thread.map(turnOf), model });
+      this.thread.push(answer);
+      const results = seq === this.seq ? searchIndex(index, q) : null;
+      if (results) this.shown = new Map(results.map((r, i) => [`r${i}`, r.doc]));
+      this.post({ type: 'answer', q, turns: this.threadView(), items: results?.map((r, i) => item(`r${i}`, r.doc, r.snippet, r.partial)) });
+      if (results) await this.highlight(results);
+    } finally {
+      this.asking = false;
+    }
   }
 }
 
@@ -186,7 +247,12 @@ function renderHtml(nonce) {
   .ask:hover { background: var(--vscode-button-hoverBackground); }
   .status { margin: 6px 0 2px; color: var(--vscode-descriptionForeground); font-size: 0.92em; }
   .status.error { color: var(--vscode-errorForeground); }
-  .answer { margin: 6px 0; padding: 6px 8px; border-left: 2px solid var(--vscode-textLink-foreground); background: var(--vscode-textBlockQuote-background); white-space: pre-wrap; }
+  .chat { margin: 6px 0; }
+  .chathead { display: flex; justify-content: space-between; align-items: center; color: var(--vscode-descriptionForeground); font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; }
+  .newchat { padding: 0; color: var(--vscode-textLink-foreground); background: none; border: none; text-transform: none; letter-spacing: 0; }
+  .q { margin-top: 8px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .answer { margin: 4px 0 0; padding: 6px 8px; border-left: 2px solid var(--vscode-textLink-foreground); background: var(--vscode-textBlockQuote-background); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .model { margin-top: 2px; color: var(--vscode-descriptionForeground); font-size: 0.85em; }
   .cite { padding: 0 2px; color: var(--vscode-textLink-foreground); background: none; border: none; text-decoration: underline; }
   ul { list-style: none; margin: 4px 0 0; padding: 0; }
   li { padding: 5px 4px; border-radius: 3px; }
@@ -200,17 +266,20 @@ function renderHtml(nonce) {
 </head>
 <body>
 <div class="bar">
-  <input id="q" type="search" maxlength="${MAX_QUERY}" placeholder="Search sessions (typos are fine)" aria-label="Search sessions">
+  <input id="q" type="search" maxlength="${MAX_QUERY}" placeholder="Search sessions, or ask (Ctrl/Cmd+Enter)" aria-label="Search sessions or ask a question">
   <button id="ask" class="ask" hidden>Ask AI</button>
 </div>
+<div id="chat" class="chat" hidden>
+  <div class="chathead"><span>Chat</span><button id="newchat" class="newchat" title="Forget this conversation and start a new one">New chat</button></div>
+  <div id="turns" aria-live="polite"></div>
+</div>
 <div id="status" class="status" role="status"></div>
-<div id="answer" class="answer" hidden></div>
 <ul id="results"></ul>
 <script nonce="${nonce}">
 (() => {
   const vscode = acquireVsCodeApi();
   const $ = (id) => document.getElementById(id);
-  const q = $('q'), ask = $('ask'), status = $('status'), answer = $('answer'), list = $('results');
+  const q = $('q'), ask = $('ask'), status = $('status'), chat = $('chat'), turns = $('turns'), list = $('results');
   let ai = '';
   let timer;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -241,46 +310,57 @@ function renderHtml(nonce) {
     }
   }
 
-  function showAnswer(text, sources) {
-    answer.replaceChildren();
-    const keys = new Map(sources.map((s) => [s.key, s]));
-    for (const part of text.split(/(\\[\\d+\\])/)) {
-      const s = keys.get('a' + (part.match(/^\\[(\\d+)\\]$/) || [])[1]);
-      if (!s) { answer.append(document.createTextNode(part)); continue; }
-      const cite = el('button', 'cite', part);
-      cite.title = s.title;
-      cite.addEventListener('click', () => vscode.postMessage({ type: 'open', key: s.key }));
-      answer.append(cite);
+  // The thread, as text: citations are buttons that send back only their key.
+  function showThread(list) {
+    turns.replaceChildren();
+    for (const t of list) {
+      const a = el('div', 'answer');
+      for (const p of t.parts) {
+        if (!p.cite) { a.append(document.createTextNode(p.text)); continue; }
+        const cite = el('button', 'cite', p.tag);
+        cite.title = p.title;
+        cite.addEventListener('click', () => vscode.postMessage({ type: 'cite', key: p.cite }));
+        a.append(cite);
+      }
+      turns.append(el('div', 'q', t.q), a, el('div', 'model', 'Answered by ' + t.model));
     }
-    answer.hidden = false;
+    chat.hidden = !list.length;
   }
 
   q.addEventListener('input', () => {
     clearTimeout(timer);
     vscode.setState({ q: q.value });
-    answer.hidden = true;
     timer = setTimeout(() => send('search'), 200);
   });
+  // Asking moves the question into the thread, so the box is free for the next one.
+  const askNow = () => {
+    if (!q.value.trim()) return q.focus();
+    send('ask');
+    q.value = '';
+    vscode.setState({ q: '' });
+  };
   q.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ai && q.value.trim()) send('ask');
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ai) askNow();
   });
-  ask.addEventListener('click', () => { if (q.value.trim()) send('ask'); else q.focus(); });
+  ask.addEventListener('click', askNow);
+  $('newchat').addEventListener('click', () => vscode.postMessage({ type: 'newChat' }));
 
   window.addEventListener('message', ({ data: m }) => {
     if (m.type === 'state') {
       ai = m.ai;
       ask.hidden = !ai;
-      ask.title = ai ? 'Ask ' + ai + ' which sessions answer your question (Cmd/Ctrl+Enter)' : '';
+      ask.title = ai ? 'Ask ' + ai + ' about this project, from its handoffs, decisions and lineage (Cmd/Ctrl+Enter)' : '';
     } else if (m.type === 'status') setStatus(m.text);
     else if (m.type === 'error') setStatus(m.text, true);
-    else if (m.type === 'thinking') { setStatus('Asking ' + m.ai + '…'); answer.hidden = true; }
+    else if (m.type === 'thinking') setStatus('Asking ' + m.ai + '…');
+    else if (m.type === 'thread') showThread(m.turns);
     else if (m.type === 'results' && m.q === q.value.trim()) {
       setStatus(m.q ? (m.items.length ? '' : 'No matching sessions.' + (ai ? ' Try Ask AI.' : '')) : '');
       showResults(m.items);
     } else if (m.type === 'answer') {
       setStatus('');
-      showAnswer(m.text, m.sources);
-      showResults(m.items);
+      showThread(m.turns);
+      if (m.items) showResults(m.items);
     }
   });
 

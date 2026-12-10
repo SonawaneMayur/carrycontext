@@ -66,6 +66,81 @@ check('Install Claude Code Hooks writes the hooks into the open project', async 
   assert.ok(fs.existsSync(path.join(project, '.carrycontext', 'hooks', 'claude-hook.sh')), 'no hook script');
 });
 
+/** The extension's own copy of a source module, so these checks use what it runs. */
+const own = (rel) => require(path.join(vscode.extensions.getExtension(EXTENSION_ID).extensionPath, 'src', ...rel.split('/')));
+
+check('chat: this VS Code has the chat and language-model APIs; the participant handler runs in the real extension host', async () => {
+  const chat = own('features/chat.js');
+  assert.deepEqual(chat.chatFeatures(vscode), { participant: true, lm: true });
+  assert.equal(vscode.extensions.getExtension(EXTENSION_ID).packageJSON.contributes.chatParticipants[0].id, chat.PARTICIPANT_ID);
+  // VS Code accepts only participants declared in package.json, and the extension already holds
+  // carrycontext.chat, so a second registration is caught here, not sent to VS Code. Everything
+  // else is the real API: Uri, the language models, the command list.
+  const made = [];
+  const real = { ...vscode, chat: { createChatParticipant: (id, handler) => (made.push({ id, handler }), { dispose() {} }) } };
+  const subscriptions = [];
+  const used = [];
+  const res = chat.register(
+    { subscriptions, extensionUri: vscode.extensions.getExtension(EXTENSION_ID).extensionUri },
+    { vscode: real, cwd: () => project, config: () => ({ chat: { model: 'auto' } }), getApiKey: async () => undefined, index: async () => ({ docs: [] }), searchView: { useLanguageModels: (lm) => used.push(lm) } },
+  );
+  assert.equal(res.participant, true);
+  assert.equal(made[0].id, chat.PARTICIPANT_ID);
+  // With --disable-extensions nothing provides a model: the list is empty, not an error.
+  assert.deepEqual(await used[0].select(), []);
+  const said = [];
+  const stream = { markdown: (t) => said.push(t), progress() {}, anchor() {}, reference() {}, button() {} };
+  await made[0].handler({ command: 'place', prompt: '' }, { history: [] }, stream, new vscode.CancellationTokenSource().token);
+  assert.equal(said.join(''), chat.PLACEHOLDERS.place);
+  said.length = 0;
+  await made[0].handler({ command: 'lineage', prompt: 'not-a-tag' }, { history: [] }, stream, new vscode.CancellationTokenSource().token);
+  assert.match(said.join(''), /Give a tag/);
+});
+
+check('chat: without the chat or language-model APIs, or with ones that refuse, the panel chat still answers with another model', async () => {
+  const chat = own('features/chat.js');
+  const { SearchView } = own('searchView.js');
+  const refuse = () => {
+    throw new Error('proposed API, not enabled');
+  };
+  // A chat the panel can find: a Claude transcript for the sample project in the sandbox HOME.
+  const dir = path.join(home, '.claude', 'projects', project.replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const id = '5a5a5a5a-1111-4111-8111-5a5a5a5a5a5a';
+  const line = (role, text) => JSON.stringify({ type: role, sessionId: id, cwd: project, timestamp: new Date().toISOString(), message: { role, content: [{ type: 'text', text }] } });
+  fs.writeFileSync(path.join(dir, `${id}.jsonl`), `${line('user', 'Pick a storage format for the pelican cache')}\n${line('assistant', 'We chose JSONL for the pelican cache.')}\n`);
+
+  for (const [name, stripped] of [
+    ['no APIs (VS Code before 1.91)', { ...vscode, chat: undefined, lm: undefined, LanguageModelChatMessage: undefined }],
+    ['APIs that refuse', { ...vscode, chat: { createChatParticipant: refuse }, lm: { selectChatModels: refuse } }],
+  ]) {
+    const subscriptions = [];
+    let lm;
+    const res = chat.register({ subscriptions }, { vscode: stripped, cwd: () => project, config: () => ({}), getApiKey: async () => undefined, index: async () => ({ docs: [] }), log: () => {}, searchView: { useLanguageModels: (x) => (lm = x) } });
+    assert.equal(res.participant, false, name);
+    assert.equal(subscriptions.length, 0, name);
+
+    const posted = [];
+    let handler;
+    const prompts = [];
+    const view = new SearchView({
+      cwd: () => project,
+      config: () => ({ sources: ['claude'], redact: { enabled: true, extraPatterns: [] }, summarizer: { provider: 'fake', model: '', baseUrl: '' }, chat: { model: 'auto' } }),
+      getApiKey: async () => undefined,
+      openFile: () => {},
+      createHandoff: async () => undefined,
+      models: { llms: (p) => (p === 'fake' ? { label: 'Fake summarizer', defaultModel: 'f', complete: async (a) => (prompts.push(a.prompt), 'JSONL.') } : undefined), probeOllama: async () => null },
+    });
+    view.resolveWebviewView({ webview: { options: null, html: '', postMessage: (m) => posted.push(m), onDidReceiveMessage: (fn) => (handler = fn) } });
+    view.useLanguageModels(lm);
+    await handler({ type: 'ask', q: 'which format for the pelican cache?' });
+    const answer = posted.find((m) => m.type === 'answer');
+    assert.ok(answer, `${name}: ${JSON.stringify(posted.filter((m) => m.type === 'error'))}`);
+    assert.equal(answer.turns[0].model, 'Fake summarizer · f', name);
+    assert.match(prompts[0], /pelican cache/, `${name}: the chat was found and sent`);
+  }
+});
+
 async function run() {
   let failed = 0;
   for (const { name, fn } of checks) {

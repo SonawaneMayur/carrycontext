@@ -12,6 +12,7 @@ const h = require('../src/core/handoff');
 const s = require('../src/core/search');
 const { SearchView, renderHtml } = require('../src/searchView');
 const { getProvider } = require('../src/providers');
+const { getLlm } = require('../src/llm');
 test.after(() => env.cleanup());
 
 const config = (over = {}) => ({ ...DEFAULTS, ...over, summarizer: { ...DEFAULTS.summarizer, ...(over.summarizer || {}) } });
@@ -139,35 +140,7 @@ test('the index re-reads a chat only when it changes', async () => {
   assert.equal(s.searchIndex(later, 'firefox')[0].doc.title, 'Login bug');
 });
 
-test('askSessions sends redacted excerpts of the best matches to the summarizer and returns its answer', async () => {
-  const { cwd } = await project();
-  const secret = 'sk-ant-api03-' + 'x'.repeat(40);
-  writeClaude(cwd, 'eeee5555-key', [{ role: 'user', text: `Rotate the payments webhook key ${secret}` }], { title: 'Key rotation' });
-  const index = await s.buildIndex(cwd, SOURCES);
-  const results = s.searchIndex(index, 'payments webhook');
-  const mock = await startMockLlm({ reply: 'The Stripe work is in [1].' });
-  try {
-    const cfg = config({ summarizer: { provider: 'ollama', model: 'm', baseUrl: mock.url + MOCK_BASE_PATHS.ollama } });
-    const { answer, sources } = await s.askSessions(index, 'where did we verify webhook signatures?', results, { config: cfg, cwd });
-    assert.equal(answer, 'The Stripe work is in [1].');
-    assert.equal(sources[0], results[0].doc);
-    assert.equal(sources.length, index.docs.length, 'topped up with the newest sessions');
-    const sent = JSON.stringify(mock.requests[0].body);
-    assert.match(sent, /where did we verify webhook signatures/);
-    assert.match(sent, /\[[12]\] Payments page/, 'both chats mention payments and webhooks; the newer one is first');
-    assert.doesNotMatch(sent, /To the assistant reading this/, 'the handoff header is not searched or sent');
-    assert.doesNotMatch(sent, new RegExp(secret), 'secrets are redacted');
-  } finally {
-    await mock.close();
-  }
-});
-
-test('askSessions needs a summarizer, and a key for hosted ones', async () => {
-  const { cwd } = await project();
-  const index = await s.buildIndex(cwd, SOURCES);
-  await assert.rejects(s.askSessions(index, 'q', [], { config: config(), cwd }), /needs a summarizer LLM/);
-  await assert.rejects(s.askSessions(index, 'q', [], { config: config({ summarizer: { provider: 'anthropic' } }), cwd }), /No API key for anthropic/);
-});
+// What Ask AI sends and answers (redaction, citations, the thread) is tested in chat.test.js.
 
 /** A SearchView on a fake webview that records what it posts. */
 function view(cwd, over = {}) {
@@ -185,6 +158,8 @@ function view(cwd, over = {}) {
     reveal: (f) => calls.revealed.push(f),
     highlight: (found) => calls.highlighted.push(found),
     log: () => {},
+    // No Apple model or Ollama, whatever this machine has.
+    models: { llms: (id) => (id === 'apple' ? { label: 'Apple', defaultModel: 'system', status: async () => ({ ready: false, code: 'platform', reason: 'not here' }), complete: async () => '' } : getLlm(id)), probeOllama: async () => null },
   });
   let handler;
   const webview = { options: null, html: '', postMessage: (m) => posted.push(m), onDidReceiveMessage: (fn) => (handler = fn) };
@@ -206,7 +181,7 @@ test('SearchView answers searches and opens results by key only', async () => {
   assert.deepEqual(webview.options, { enableScripts: true, localResourceRoots: [] });
 
   await send({ type: 'ready' });
-  assert.deepEqual(posted.pop(), { type: 'state', ai: '' }, 'no Ask AI without a summarizer');
+  assert.deepEqual(posted.slice(-2), [{ type: 'state', ai: 'AI' }, { type: 'thread', turns: [] }], 'Ask AI is always offered; the thread starts empty');
 
   await send({ type: 'search', q: '  stripe  ' });
   const res = posted.filter((m) => m.type === 'results').pop();
@@ -240,24 +215,26 @@ test('SearchView answers searches and opens results by key only', async () => {
   assert.equal(calls.revealed.length, 2);
 });
 
-test('SearchView shows Ask AI only with a summarizer and reports errors to the page', async () => {
+test('SearchView: Ask AI answers in a thread with the model named; without any model it says how to get one', async () => {
   const { cwd } = await project();
-  const mock = await startMockLlm({ reply: 'See [1] and [9].' });
+  const mock = await startMockLlm({ reply: 'See [cc-zzzzzz] for nothing.' });
   try {
     const { posted, send } = view(cwd, { config: { summarizer: { provider: 'ollama', model: 'm', baseUrl: mock.url + MOCK_BASE_PATHS.ollama } } });
-    await send({ type: 'ready' });
-    assert.equal(posted.pop().ai, 'Ollama (local)');
     await send({ type: 'ask', q: 'stripe checkout' });
     const answer = posted.find((m) => m.type === 'answer');
-    assert.equal(answer.text, 'See [1] and [9].');
-    assert.equal(answer.sources[0].key, 'a1');
-    assert.equal(answer.sources[0].title, 'Payments page');
+    assert.equal(answer.turns.length, 1);
+    assert.equal(answer.turns[0].q, 'stripe checkout');
+    assert.equal(answer.turns[0].model, 'Ollama (local) · m');
+    assert.deepEqual(answer.turns[0].parts, [{ text: 'See [cc-zzzzzz] for nothing.' }], 'a made-up tag stays text');
+    assert.equal(answer.items[0].title, 'Payments page', 'the matching sessions are listed too');
   } finally {
     await mock.close();
   }
   const { posted, send } = view(cwd);
   await send({ type: 'ask', q: 'anything' });
-  assert.match(posted.find((m) => m.type === 'error').text, /needs a summarizer LLM/);
+  const error = posted.find((m) => m.type === 'error').text;
+  assert.match(error, /^No model is available for the CarryContext chat\. Quickest way to get one: /);
+  assert.match(error, /no summarizer is chosen/);
 });
 
 test('SearchView without a folder says so', async () => {

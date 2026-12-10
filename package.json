@@ -214,6 +214,33 @@
         "category": "CarryContext"
       }
     ],
+    "chatParticipants": [
+      {
+        "id": "carrycontext.chat",
+        "name": "carrycontext",
+        "fullName": "CarryContext",
+        "description": "Ask about this project: its handoffs, decisions, lineage, task briefs and results",
+        "isSticky": true,
+        "commands": [
+          {
+            "name": "ask",
+            "description": "Answer from this project's saved knowledge, with citations (the default)"
+          },
+          {
+            "name": "lineage",
+            "description": "Show where a session, task or plan came from: /lineage cc-xxxxxx"
+          },
+          {
+            "name": "plan",
+            "description": "Plan tasks for a goal (coming in T5)"
+          },
+          {
+            "name": "place",
+            "description": "Suggest where a new chat belongs (coming in T8)"
+          }
+        ]
+      }
+    ],
     "configuration": {
       "title": "CarryContext",
       "properties": {
@@ -252,6 +279,26 @@
           "scope": "machine",
           "default": "",
           "description": "Override the API base URL (required for openai-compatible). Must be https, or http on localhost. User settings only: a workspace or repo cannot change it."
+        },
+        "carrycontext.chat.model": {
+          "type": "string",
+          "scope": "machine",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "vscode-lm",
+            "summarizer",
+            "apple",
+            "ollama"
+          ],
+          "enumDescriptions": [
+            "The first that works: the Chat view's own model, then a VS Code language model (e.g. GitHub Copilot), the summarizer (if it has its key), Apple's on-device model, Ollama on localhost",
+            "Only VS Code's language models (GitHub Copilot or another extension that provides one). Needs VS Code 1.91 or later",
+            "Only the summarizer chosen with \"CarryContext: Select Summarizer LLM…\"",
+            "Only Apple's on-device model (Apple Intelligence): nothing leaves your Mac. Small context",
+            "Only Ollama on localhost: nothing leaves your machine"
+          ],
+          "markdownDescription": "Which model answers in the CarryContext chat (`@carrycontext` in the Chat view, and **Ask AI** in the Search panel). Every answer says which model wrote it. The chat sends excerpts of your handoffs, with secrets redacted, to that model. User settings only: a workspace or repo cannot change it."
         },
         "carrycontext.sources": {
           "type": "array",

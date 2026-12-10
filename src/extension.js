@@ -86,6 +86,7 @@ function activate(context) {
         includeBackups: user('audit.includeBackups', true),
         maxFileMB: user('audit.maxFileMB', 256),
       },
+      chat: { model: user('chat.model', 'auto') },
     });
   };
 
@@ -108,6 +109,7 @@ function activate(context) {
       'audit.includeStore',
       'audit.includeBackups',
       'audit.maxFileMB',
+      'chat.model',
     ].filter((key) => {
       const v = c.inspect(key);
       return v && (v.workspaceValue !== undefined || v.workspaceFolderValue !== undefined);
@@ -148,6 +150,8 @@ function activate(context) {
     log: (line) => output.appendLine(line),
   });
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('carrycontext.search', searchView));
+  // The CarryContext chat: @carrycontext in the Chat view, and VS Code's models for the panel's Ask AI.
+  require('./features/chat').register(context, { cwd, config, getApiKey, index: () => searchView.index(), searchView, log: (line) => output.appendLine(line) });
   // The panel's filter button: the context key picks which of its two icons is shown.
   const showCurrentOnly = async (on) => {
     await context.workspaceState.update('currentBranchOnly', on);

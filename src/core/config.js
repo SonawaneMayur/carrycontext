@@ -23,6 +23,7 @@ const { mainFolder } = require('./git');
  * @property {McpConfig} mcp   local MCP server (see src/mcp/)
  * @property {PrNotesConfig} prNotes   "why" section for pull requests (see src/core/prnote.js)
  * @property {AuditConfig} audit   secret audit of assistant logs (see src/security/audit.js)
+ * @property {{model: string}} chat   which model the CarryContext chat uses: one of CHAT_MODELS (see src/core/chat/models.js)
  *
  * @typedef {Object} McpConfig
  * @property {boolean} enabled
@@ -63,7 +64,11 @@ const DEFAULTS = {
   mcp: { enabled: true, tools: {}, maxResultChars: 20000, allowedProjects: [] },
   prNotes: { sections: { goal: true, decisions: true, verification: true, nextSteps: true }, maxChars: 6000, notesRef: 'carrycontext' },
   audit: { sources: ['claude', 'codex', 'gemini'], includeStore: true, includeBackups: true, maxFileMB: 256 },
+  chat: { model: 'auto' },
 };
+
+/** The models the chat can use; 'auto' takes the first that works (see src/core/chat/models.js). */
+const CHAT_MODELS = ['auto', 'vscode-lm', 'summarizer', 'apple', 'ollama'];
 
 /**
  * Settings that decide where conversation data is sent, how much, and whether secrets are
@@ -74,8 +79,9 @@ const DEFAULTS = {
  */
 // backup: a repo mustn't point your backups at a synced folder. decisions, audit: a repo mustn't
 // switch off the protections that check its own history or hide findings. mcp: which projects and
-// tools an assistant may read is yours to decide, not the repo's.
-const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'decisions', 'mcp', 'audit'];
+// tools an assistant may read is yours to decide, not the repo's. chat: like the summarizer, it
+// decides where your project's handoffs are sent.
+const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'decisions', 'mcp', 'audit', 'chat'];
 
 const dataDir = (cwd) => path.join(cwd, '.carrycontext');
 /**
@@ -155,6 +161,7 @@ function normalizeConfig(raw) {
       includeBackups: c.audit?.includeBackups !== false,
       maxFileMB: clamp(c.audit?.maxFileMB, 1, 4096, DEFAULTS.audit.maxFileMB),
     },
+    chat: { model: CHAT_MODELS.includes(c.chat?.model) ? c.chat.model : DEFAULTS.chat.model },
   };
 }
 
@@ -208,4 +215,4 @@ function saveUserConfig(values) {
   }
 }
 
-module.exports = { DEFAULTS, USER_ONLY, loadConfig, saveConfig, normalizeConfig, ignoredProjectSettings, userConfigPath, dataDir, storeDir };
+module.exports = { DEFAULTS, USER_ONLY, CHAT_MODELS, loadConfig, saveConfig, normalizeConfig, ignoredProjectSettings, userConfigPath, dataDir, storeDir };
