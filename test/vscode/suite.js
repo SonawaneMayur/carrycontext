@@ -50,6 +50,12 @@ check('the Search and Handoffs panels open', async () => {
   await vscode.commands.executeCommand('carrycontext.handoffs.focus');
 });
 
+check('Show Lineage opens the lineage panel', async () => {
+  await vscode.commands.executeCommand('carrycontext.showLineage');
+  const tabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => t.label));
+  await waitFor(() => tabs().includes('CarryContext Lineage'), `the lineage tab (open: ${tabs().join(', ')})`);
+});
+
 check('Getting Started opens the walkthrough', async () => {
   await vscode.commands.executeCommand('carrycontext.gettingStarted');
   const tabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.map((t) => t.label));

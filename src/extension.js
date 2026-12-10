@@ -153,6 +153,7 @@ function activate(context) {
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('carrycontext.search', searchView));
   // The CarryContext chat: @carrycontext in the Chat view, and VS Code's models for the panel's Ask AI.
   require('./features/chat').register(context, { cwd, config, getApiKey, index: () => searchView.index(), searchView, log: (line) => output.appendLine(line) });
+  require('./features/lineage').register({ context, cwd, output }); // CarryContext: Show Lineage
   // The panel's filter button: the context key picks which of its two icons is shown.
   const showCurrentOnly = async (on) => {
     await context.workspaceState.update('currentBranchOnly', on);

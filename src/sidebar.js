@@ -9,6 +9,8 @@ const { catalog } = require('./core/catalog');
 const { usageSummary, describe, sessionOnBranch, handoffSize } = require('./core/usage');
 const { currentBranch, branchSlug } = require('./core/git');
 const { parseSections } = require('./core/summarize');
+const { openGraph } = require('./core/graph/store');
+const { sessionLinks } = require('./lineageView');
 const { getProvider } = require('./providers');
 const { tagOf } = require('./core/graph/tags');
 const { ago, readText, tildify } = require('./core/util');
@@ -21,7 +23,8 @@ const { Collapsed, Expanded, None } = vscode.TreeItemCollapsibleState;
  * A row, plus what its children are made from.
  * @typedef {import('./core/catalog').Branch} Branch
  * @typedef {import('./core/catalog').Session} Session
- * @typedef {vscode.TreeItem & {kind?: string, branch?: Branch, session?: Session, branches?: Branch[], file?: string, chatKey?: string, resumeRef?: {tag?: string, provider?: string, sessionId?: string, file?: string}}} Row
+ * @typedef {ReturnType<typeof sessionLinks>} Links  what a session continues, what continues it, its task and related sessions
+ * @typedef {vscode.TreeItem & {kind?: string, branch?: Branch, session?: Session, branches?: Branch[], file?: string, chatKey?: string, resumeRef?: {tag?: string, provider?: string, sessionId?: string, file?: string}, links?: Links, members?: Links['children']}} Row
  * @typedef {{keys: Set<string>, files: Set<string>, words: string[]}} Matches  what the search box found
  */
 
@@ -127,14 +130,34 @@ class HandoffTree {
     return undefined;
   }
 
+  /**
+   * What a session's lineage rows are made from, or null when the graph knows nothing of it
+   * (an older handoff, or no graph yet): such a session gets no lineage rows.
+   * @param {Session} session
+   * @returns {Links | null}
+   */
+  links(session) {
+    const dir = this.cwd();
+    if (!dir || !session.tag) return null;
+    try {
+      const graph = openGraph(dir);
+      if (!graph.getNode(session.tag)) return null;
+      const l = sessionLinks(graph, session.tag);
+      return l.parent || l.children.length || l.task || l.related.length ? l : null;
+    } catch {
+      return null; // an unreadable graph never hides the handoffs
+    }
+  }
+
   /** @param {Row} [parent] */
   async children(parent) {
     const dir = this.cwd();
     if (!dir) return []; // shows the "open a folder" welcome view
     if (!parent) return this.rootItems(dir);
     const { kind, branch, session, branches } = parent;
-    if (kind === 'branch' && branch) return branch.sessions.map((s) => sessionItem(s, branch));
-    if (kind === 'session' && session) return session.versions.slice(1).map(versionItem);
+    if (kind === 'branch' && branch) return branch.sessions.map((s) => sessionItem(s, branch, this.links(s)));
+    if (kind === 'session' && session) return [...(parent.links ? lineageRows(session, parent.links) : []), ...session.versions.slice(1).map(versionItem)];
+    if (kind === 'lineage-group' && parent.members) return parent.members.map((m) => linkItem(m.title, m, 'comment-discussion', `${parent.id}:${m.tag}`));
     if (kind === 'older' && branches) return branches.map((b) => branchItem(b, false));
     if (kind === 'conversations') return this.conversationItems(dir);
     return [];
@@ -265,13 +288,14 @@ function usageItem(showCost) {
 }
 
 /**
- * One row per session: opens its latest handoff, with the earlier versions inside.
+ * One row per session: opens its latest handoff, with its lineage and the earlier versions inside.
  * @param {Session} session
  * @param {Branch} branch
+ * @param {Links | null} [links]
  */
-function sessionItem(session, branch) {
+function sessionItem(session, branch, links = null) {
   /** @type {Row} */
-  const item = Object.assign(new vscode.TreeItem(session.title, session.versions.length > 1 ? Collapsed : None), { kind: 'session', session, branch });
+  const item = Object.assign(new vscode.TreeItem(session.title, session.versions.length > 1 || links ? Collapsed : None), { kind: 'session', session, branch, links: links || undefined });
   item.id = `session:${branch.slug ?? ''}:${session.key}`;
   item.description = [session.description, ago(session.at)].filter(Boolean).join(' · ');
   item.iconPath = new vscode.ThemeIcon('comment-discussion');
@@ -281,6 +305,54 @@ function sessionItem(session, branch) {
     item.contextValue = 'handoffFile resumable';
     item.resumeRef = { tag: session.tag || undefined, provider: first?.provider, sessionId: first?.id, file: session.file };
   }
+  return item;
+}
+
+/**
+ * "Continued from", "Continued in (n)", "Task" and "Related (n)" under a session. Each opens its
+ * node in the lineage panel; the two with several sessions open into one row each.
+ * @param {Session} session
+ * @param {Links} links
+ * @returns {Row[]}
+ */
+function lineageRows(session, links) {
+  const owner = `lineage:${session.key}`;
+  /** @type {Row[]} */
+  const rows = [];
+  const { parent, children, task, related } = links;
+  if (parent) rows.push(linkItem(parent.fork ? 'Forked from' : 'Continued from', parent, 'arrow-up', `${owner}:from`, parent.title));
+  if (children.length) rows.push(linkGroup(`Continued in (${children.length})`, 'arrow-down', children, `${owner}:in`));
+  if (task) rows.push(linkItem(`Task: ${[task.taskId, task.title].filter(Boolean).join(' ')}`, task, 'tasklist', `${owner}:task`, task.plan));
+  if (related.length) rows.push(linkGroup(`Related (${related.length})`, 'link', related, `${owner}:related`));
+  return rows;
+}
+
+/**
+ * A row that opens a node in the lineage panel.
+ * @param {string} label
+ * @param {{tag: string, title: string, provider?: string, branch?: string, at?: string, reasons?: string[]}} who
+ * @param {string} icon
+ * @param {string} id
+ * @param {string} [description]
+ */
+function linkItem(label, who, icon, id, description) {
+  /** @type {Row} */
+  const item = Object.assign(new vscode.TreeItem(label), { kind: 'lineage' });
+  item.id = id;
+  item.description =
+    description ?? [who.provider, who.branch, who.at && Date.parse(who.at) ? ago(who.at) : '', ...(who.reasons || [])].filter(Boolean).join(' · ');
+  item.tooltip = `${who.tag}${who.title ? `\n${who.title}` : ''}\nClick to show it in the lineage panel`;
+  item.iconPath = new vscode.ThemeIcon(icon);
+  item.command = { command: 'carrycontext.showLineage', title: 'Show Lineage', arguments: [who.tag] };
+  return item;
+}
+
+/** A collapsed row of sessions, each of which opens in the lineage panel. */
+function linkGroup(label, icon, members, id) {
+  /** @type {Row} */
+  const item = Object.assign(new vscode.TreeItem(label, Collapsed), { kind: 'lineage-group', members });
+  item.id = id;
+  item.iconPath = new vscode.ThemeIcon(icon);
   return item;
 }
 

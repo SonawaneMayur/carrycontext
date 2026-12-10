@@ -284,6 +284,69 @@ The first time a project's graph is opened and no log exists yet, one process (u
 
   Moved questions are not sessions and get no session node.
 
+## Seeing lineage: the panel, the sidebar and the MCP tool
+
+Three views read the graph. None of them writes to it.
+
+### The layout
+
+[layout.js](../src/core/graph/layout.js) turns a subgraph into what the panel draws. Pure: no `vscode`, no disk.
+
+```js
+layout(nodes, edges, { unplaced? }): { rows: Row[], lanes: Lane[], edges: Path[], width }
+fullSubgraph(graph): { nodes, edges }                          // every session, task, plan, thread and external node
+focusSubgraph(graph, id, { depth = 2, expanded? }): { nodes, edges, stubs } | null
+```
+
+- **Rows** run newest first (row 0), by the node's time (a session's `lastAt`, a plan's `created`, else when it was written). A child is always above its parents, whatever the clocks say.
+- **Lanes** are columns. A session's lane is its branch. A plan has its own lane. A task shares the lane of its `branch`, so the sessions working on it continue its line; a task without one gets a lane of its own. A lane is taken from its first node down to the row where its last edge lands in another lane, then it is free for the next branch, as in git graph.
+- **Paths** go from the child, down its own lane to the row above the parent, then across into the parent's lane: `points` are `[column, row]` pairs. `kind` is `continue`, `fork`, `merge` or `part_of`. Only these four edge types are laid out; `merges` runs from the branch merged *in* to the one that carries on, so there the `from` node is the parent.
+- **Cycles** can't run top to bottom. One edge of each is marked `back`, drawn dashed and straight, and never followed.
+- **Unplaced:** sessions named in `unplaced` that have no lineage edge in the subgraph go in a lane of their own after every other row.
+- Input order never changes the result. 1,000 nodes lay out in a few milliseconds and 5,000 in about 15 (tests allow 100 ms and 500 ms).
+
+**Focus mode** (the panel's default) is `focusSubgraph`: the node with `depth` (2) steps of ancestors and descendants. Wherever a shown node has a hidden neighbour, a **stub** (`+N earlier`, `+N later`) hangs off it, with `N` the hidden nodes reachable beyond. A stub is named `earlier:<id>` or `later:<id>`. Passing that name in `expanded` shows `depth` more steps beyond that node.
+
+### The panel
+
+**CarryContext: Show Lineage** (`carrycontext.showLineage`, optional argument: a tag, or a sidebar row for a session that has one) opens one panel and focuses the node. Code: [lineageView.js](../src/lineageView.js) (everything but the VS Code panel, so it is tested) and [features/lineage.js](../src/features/lineage.js).
+
+- Dots are coloured by provider and shaped by kind: circle session, square task, diamond plan, triangle external, hexagon thread. Colours are VS Code's `--vscode-charts-*` variables, so every theme works.
+- Hover shows the title, tag, provider, branch, time and topics. A click opens a detail strip: **Open handoff**, **Resume**, **Copy tag**, **Focus here**.
+- **Resume** appears only when the command `carrycontext.resumeSession` exists (T2), and only for a session. The panel calls it with the session's tag.
+- Filters (branch, provider, kind, topic, and text for a tag or title) dim what doesn't match and narrow the **List** view; `matchesFilter()` is the one function both use. **List** is the same data as an accessible table.
+- Only the rows in view are drawn, so a graph of thousands scrolls smoothly. Arrow keys move between nodes (left and right follow a line to a child or a parent), Enter opens.
+- Handoff nodes whose file was pruned are reported ("no longer saved"), not an error.
+
+**What the page may send.** The page has no network and no way to name a file or command: its Content Security Policy is `default-src 'none'` plus its own nonce'd script and style, `localResourceRoots` is empty and chat text is only ever put in with `textContent`. Every message carries a **node key** (a tag the page was given) and nothing else; the extension looks the rest up in the graph. A key that isn't on the page, or any other field, is ignored.
+
+| Message | Key | Does |
+|---|---|---|
+| `ready` (with the scope it remembers), `refresh` | | send the data again |
+| `mode` (`focus` or `all`) | | change scope |
+| `select` | a node | reply with whether it has a handoff on disk and whether it can be resumed |
+| `focus` | a node | Focus mode on it |
+| `expand` | a stub | show 2 more steps beyond it |
+| `open` | a session | open its newest saved handoff that still exists, from inside the store only |
+| `resume` | a session | run `carrycontext.resumeSession`, if it exists |
+| `copy` | a node | copy its tag |
+
+### The sidebar
+
+Under a session row in the Handoffs list, when the graph knows the session: **Continued from** (or **Forked from**), **Continued in (n)**, **Task** and **Related (n)**. They are built when the row is opened. Each opens its node in the panel; the two with several sessions open into one row per session. A session the graph doesn't know, or a graph that can't be read, gets no such rows and no error.
+
+### The MCP tool `get_lineage`
+
+[tools/lineage.js](../src/mcp/tools/lineage.js), switched by `carrycontext.mcp.tools.get_lineage` (on by default).
+
+| Argument | |
+|---|---|
+| `tag` / `session` / `file` | exactly one: a tag (a handoff's tag stands for its session), a full or 8-character session id of any provider, or a file the sessions edited (their lineage, newest first, at most 5) |
+| `direction` | `up`, `down` or `both` (default) |
+| `depth` | steps to follow, 1 to 5 (default 3) |
+
+It answers in Markdown: the node (tag, title, kind, provider, branch, date), for a session its parent, children, task and related sessions as a handoff's Lineage section shows them, then **Came from** and **Led to**, each node with how it is joined (`continues`, `forks`, `merges`, `part_of`; guesses say *linked automatically* with their confidence). Nothing is followed twice, so a cycle ends the walk. An unknown or malformed tag, an ambiguous 8-character id, a path outside the project, or the wrong combination of arguments gives an error that says what to give.
+
 ## Adding a storage engine
 
 An engine stores records and returns the folded graph. [model.js](../src/core/graph/model.js) does the folding and every query, so an engine only moves records:

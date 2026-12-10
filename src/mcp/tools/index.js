@@ -3,6 +3,7 @@
 // require it here. Its on/off switch (carrycontext.mcp.tools.<name>) works without further code.
 require('./handoffs');
 require('./decisions');
+require('./lineage');
 require('./projects');
 
 module.exports = require('../registry');

@@ -18,6 +18,7 @@ const { HandoffTree } = require('../src/sidebar');
 const { DEFAULTS } = require('../src/core/config');
 const h = require('../src/core/handoff');
 const { getProvider } = require('../src/providers');
+const { openGraph } = require('../src/core/graph/store');
 test.after(() => env.cleanup());
 
 const conversations = new Map();
@@ -151,4 +152,72 @@ test('empty states, and the newest conversations at the bottom', async () => {
   const rows = await tree.getChildren(root[3]);
   assert.equal(rows.length, 5);
   assert.ok(rows.every((r) => r.contextValue === 'session resumable' && r.command.command === 'carrycontext.compactThisSession'));
+});
+
+test('a session row shows what it continues, what continues it, its task and related sessions, each opening in the lineage panel', { skip: !hasGit && 'git missing' }, async () => {
+  const cwd = env.project({ git: true });
+  for (const [id, text, title] of [['one', 'Plan the importer', 'Importer plan'], ['two', 'Build the importer', 'Importer build'], ['three', 'Write importer tests', 'Importer tests'], ['four', 'Fix the importer', 'Importer fix'], ['alone', 'Unrelated chat', 'Alone']]) {
+    await save(cwd, id, text, { title, branch: id === 'alone' ? 'other' : 'main' });
+  }
+  const tree = panel(cwd);
+  const find = async () => {
+    const branch = (await tree.getChildren()).find((r) => r.kind === 'branch' && r.branch.name === 'main');
+    return Object.fromEntries((await tree.getChildren(branch)).map((r) => [r.session.title, r]));
+  };
+  const rows = await find();
+  const tag = (title) => rows[title].session.tag;
+  assert.ok(tag('Importer plan'), 'the saved handoffs carry their tags');
+  const graph = openGraph(cwd);
+  const link = (child, parent, type = 'continues') => graph.addEdge({ from: tag(child), to: tag(parent), type, by: 'explicit' });
+  link('Importer build', 'Importer plan');
+  link('Importer tests', 'Importer plan');
+  link('Importer fix', 'Importer build', 'forks');
+  const task = graph.addNode({ kind: 'task', key: 'task:p:T1', attrs: { taskId: 'T1', title: 'Importer core', plan: 'cc-zzzzzz', status: 'ready' } });
+  graph.addEdge({ from: tag('Importer build'), to: task.id, type: 'part_of', by: 'auto', confidence: 0.9 });
+
+  const after = await find();
+  assert.equal(after['Importer plan'].collapsibleState, State.Collapsed, 'a session with lineage can be opened up');
+  const other = (await tree.getChildren()).find((r) => r.kind === 'branch' && r.branch.name === 'other');
+  assert.equal((await tree.getChildren(other))[0].collapsibleState, State.None, 'a session with none cannot (the other branch is not related)');
+
+  const plan = await tree.getChildren(after['Importer plan']);
+  assert.deepEqual(labels(plan), ['Continued in (2)', 'Related (1)'], 'two chats continue it; the fourth shares only its branch');
+  const [kids, related] = plan;
+  assert.equal(kids.collapsibleState, State.Collapsed);
+  const kidRows = await tree.getChildren(kids);
+  assert.deepEqual(labels(kidRows), ['Importer tests', 'Importer build'], 'newest first');
+  assert.deepEqual(kidRows[1].command, { command: 'carrycontext.showLineage', title: 'Show Lineage', arguments: [tag('Importer build')] });
+  assert.match(kidRows[1].description, /^claude · main · /);
+  assert.deepEqual(labels(await tree.getChildren(related)), ['Importer fix']);
+
+  const build = await tree.getChildren(after['Importer build']);
+  assert.deepEqual(labels(build), ['Continued from', 'Continued in (1)', 'Task: T1 Importer core', 'Related (1)']);
+  assert.deepEqual([build[0].description, build[0].command.arguments], ['Importer plan', [tag('Importer plan')]]);
+  assert.deepEqual(build[2].command.arguments, [task.id], 'the task opens in the panel too');
+  assert.match(build[0].tooltip, new RegExp(`^${tag('Importer plan')}\\nImporter plan\\nClick to show it in the lineage panel$`));
+  assert.deepEqual(build.map((r) => r.id).filter((id, i, all) => all.indexOf(id) === i).length, 4, 'every row has its own id');
+
+  const fix = await tree.getChildren(after['Importer fix']);
+  assert.equal(fix[0].label, 'Forked from');
+
+  // A session that also has earlier versions lists its lineage first, then the versions.
+  await save(cwd, 'two', 'More work on the importer', { title: 'Importer build', branch: 'main' });
+  const again = await find();
+  const mixed = await tree.getChildren(again['Importer build']);
+  assert.deepEqual(labels(mixed).slice(0, 4), ['Continued from', 'Continued in (1)', 'Task: T1 Importer core', 'Related (1)']);
+  assert.equal(mixed.length, 5);
+  assert.equal(mixed[4].kind, 'version');
+});
+
+test('a session the graph knows nothing of gets no lineage rows, whatever the reason', async () => {
+  const cwd = env.project();
+  await save(cwd, 'solo', 'Do the thing', { title: 'Solo', branch: 'main' });
+  const tree = panel(cwd);
+  const session = (await tree.getChildren((await tree.getChildren()).find((r) => r.kind === 'branch')))[0];
+  assert.equal(session.label, 'Solo');
+  assert.equal(session.collapsibleState, State.None);
+  assert.equal(tree.links({ ...session.session, tag: '' }), null, 'a handoff from before tags');
+  assert.equal(tree.links({ ...session.session, tag: 'cc-zzzzzz' }), null, 'a tag the graph does not know');
+  const noFolder = new HandoffTree(() => undefined, () => DEFAULTS, () => false);
+  assert.equal(noFolder.links(session.session), null);
 });

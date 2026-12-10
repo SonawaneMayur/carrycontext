@@ -20,10 +20,11 @@ const registry = require('../src/mcp/tools');
 const { resolveProjects, pickProject } = require('../src/mcp/projects');
 const clients = require('../src/mcp/clients');
 const { getProvider } = require('../src/providers');
+const { openGraph } = require('../src/core/graph/store');
 test.after(() => env.cleanup());
 
 const CLI = path.join(__dirname, '..', 'bin', 'carrycontext.js');
-const BUILT_IN = ['get_handoff', 'list_handoffs', 'search_handoffs', 'search_decisions', 'list_projects'];
+const BUILT_IN = ['get_handoff', 'list_handoffs', 'search_handoffs', 'search_decisions', 'get_lineage', 'list_projects'];
 const config = (mcp = {}) => normalizeConfig({ ...DEFAULTS, mcp: { ...DEFAULTS.mcp, ...mcp } });
 const noKey = async () => undefined;
 
@@ -97,7 +98,7 @@ test('each tool can be switched off, and the whole server too; settings apply on
   let cfg = config();
   const s = server(await projectWithHandoff('switches'), () => cfg);
   cfg = config({ tools: { search_handoffs: false, get_handoff: false } });
-  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['list_handoffs', 'search_decisions', 'list_projects']);
+  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['list_handoffs', 'search_decisions', 'get_lineage', 'list_projects']);
   const off = await s.call('get_handoff', {});
   assert.equal(off.isError, true);
   assert.match(off.content[0].text, /turned off .*carrycontext\.mcp\.tools\.get_handoff is false/);
@@ -307,4 +308,121 @@ test('the launcher starts the server for the project it sits in, whatever the wo
   const res = await runServer('sh', [launcher], SESSION);
   assert.equal(res.code, 0, res.err);
   assert.match(res.replies[1].result.content[0].text, /# Handoff: launched/);
+});
+
+// ── get_lineage ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A project whose graph holds: a ← b ← c (each continues the one before), d forked from b, b part
+ * of task T1 of a plan, and b and c touching src/a.js.
+ */
+function lineageProject() {
+  const cwd = env.project({ name: `lineage-${Math.random().toString(36).slice(2, 8)}` });
+  const graph = openGraph(cwd, { backfill: false });
+  const session = (id, title, branch, lastAt) => graph.addNode({ kind: 'session', key: `claude:${id}`, attrs: { provider: 'claude', sessionId: id, title, branch, lastAt } });
+  const a = session('aaaa1111-0000-4000-8000-000000000001', 'Plan the importer', 'main', '2026-12-01T10:00:00.000Z');
+  const b = session('bbbb2222-0000-4000-8000-000000000002', 'Build the importer', 'feature/import', '2026-12-02T10:00:00.000Z');
+  const c = session('cccc3333-0000-4000-8000-000000000003', 'Test the importer', 'feature/import', '2026-12-03T10:00:00.000Z');
+  const d = session('bbbb2222-ffff-4000-8000-000000000004', 'Try another importer', 'spike/import', '2026-12-02T12:00:00.000Z');
+  const plan = graph.addNode({ kind: 'plan', key: 'plan:imports', attrs: { planId: 'imports', title: 'Importers', status: 'active' } });
+  const task = graph.addNode({ kind: 'task', key: 'task:imports:T1', attrs: { plan: plan.id, taskId: 'T1', title: 'Importer core', status: 'ready' } });
+  graph.addEdge({ from: b.id, to: a.id, type: 'continues', by: 'explicit' });
+  graph.addEdge({ from: c.id, to: b.id, type: 'continues', by: 'auto', confidence: 0.7 });
+  graph.addEdge({ from: d.id, to: b.id, type: 'forks', by: 'explicit' });
+  graph.addEdge({ from: task.id, to: plan.id, type: 'part_of', by: 'import' });
+  graph.addEdge({ from: b.id, to: task.id, type: 'part_of', by: 'auto', confidence: 0.9 });
+  const file = graph.addNode({ kind: 'file', key: 'file:src/a.js', attrs: { path: 'src/a.js' } });
+  for (const x of [b, c]) graph.addEdge({ from: x.id, to: file.id, type: 'touches', by: 'auto' });
+  return { cwd, graph, a, b, c, d, plan, task };
+}
+
+test('get_lineage: a tag gives what it came from and what came after, nearest first, with how each link was made', async () => {
+  const { cwd, a, b, c, d, task, plan } = lineageProject();
+  const s = server(cwd);
+  const out = await s.text('get_lineage', { tag: c.id });
+  assert.match(out, new RegExp(`## \\*\\*${c.id}\\*\\* · Test the importer \\(session, claude, \`feature/import\`, 2026-12-03\\)`));
+  const up = out.split('# Came from')[1].split('# Led to')[0];
+  assert.match(up, new RegExp(`step 1: \\*\\*${b.id}\\*\\* · Build the importer .*· continues, linked automatically \\(0\\.7\\)`));
+  assert.match(up, new RegExp(`step 2: \\*\\*${a.id}\\*\\* · Plan the importer .*· continues`));
+  assert.match(up, new RegExp(`${task.id}`), 'the task c is part of through b comes up too');
+  assert.match(out, /Nothing continues from it yet/);
+
+  const mid = await s.text('get_lineage', { tag: b.id, direction: 'down' });
+  assert.ok(!mid.includes('Came from'));
+  assert.match(mid, new RegExp(`step 1: \\*\\*${c.id}\\*\\*`));
+  assert.match(mid, new RegExp(`step 1: \\*\\*${d.id}\\*\\* · Try another importer .*· forks`));
+  assert.match(mid, /- \*\*Task:\*\* /, 'a session shows its task and plan');
+
+  const root = await s.text('get_lineage', { tag: a.id, direction: 'up' });
+  assert.match(root, /Nothing before it: it started here/);
+  const shallow = await s.text('get_lineage', { tag: c.id, direction: 'up', depth: 1 });
+  assert.ok(!shallow.includes(a.id) || shallow.split('# Came from')[1].indexOf(a.id) === -1, 'depth 1 stops at the parent');
+
+  const planOut = await s.text('get_lineage', { tag: plan.id, direction: 'down' });
+  assert.match(planOut, new RegExp(`step 1: \\*\\*${task.id}\\*\\* · T1 Importer core \\(task`));
+  assert.match(planOut, new RegExp(`step 2: \\*\\*${b.id}\\*\\*`));
+});
+
+test('get_lineage: a session id (full or 8 characters) or a file finds the same lineage; a handoff tag stands for its session', async () => {
+  const { cwd, graph, b, c } = lineageProject();
+  const s = server(cwd);
+  assert.match(await s.text('get_lineage', { session: 'cccc3333-0000-4000-8000-000000000003' }), new RegExp(c.id));
+  assert.match(await s.text('get_lineage', { session: 'cccc3333' }), new RegExp(c.id));
+  assert.match(await s.text('get_lineage', { session: 'CCCC3333' }), new RegExp(c.id), '8-character ids are case-insensitive');
+  const two = await s.call('get_lineage', { session: 'bbbb2222' });
+  assert.equal(two.isError, true, 'two sessions begin with these characters');
+  assert.match(two.content[0].text, /matches 2 sessions/);
+  assert.match((await s.call('get_lineage', { session: 'ffffffff' })).content[0].text, /No session with id "ffffffff"/);
+  assert.match((await s.call('get_lineage', { session: '../etc/passwd' })).content[0].text, /not a session id/);
+
+  const byFile = await s.text('get_lineage', { file: 'src/a.js', direction: 'up', depth: 1 });
+  assert.match(byFile, /Sessions that edited `src\/a\.js`/);
+  assert.ok(byFile.indexOf(c.id) < byFile.indexOf(b.id), 'newest session first');
+  assert.match(await s.text('get_lineage', { file: path.join(cwd, 'src', 'a.js') }), /Sessions that edited/, 'an absolute path inside the project works');
+  assert.match(await s.text('get_lineage', { file: 'src/none.js' }), /No recorded session edited src\/none\.js/);
+  assert.match((await s.call('get_lineage', { file: '../outside.js' })).content[0].text, /not a file inside/);
+
+  const handoff = graph.addNode({ kind: 'handoff', key: 'handoff:branches/x/handoffs/h.md', attrs: { file: 'branches/x/handoffs/h.md', session: b.id } });
+  assert.match(await s.text('get_lineage', { tag: handoff.id }), new RegExp(`## \\*\\*${b.id}\\*\\*`));
+});
+
+test('get_lineage: bad input is refused with a message that says what to give', async () => {
+  const { cwd, graph, c } = lineageProject();
+  const s = server(cwd);
+  const msg = async (args) => {
+    const r = await s.call('get_lineage', args);
+    assert.equal(r.isError, true, JSON.stringify(args));
+    return r.content[0].text;
+  };
+  assert.match(await msg({ tag: 'cc-12' }), /not a CarryContext tag/);
+  assert.match(await msg({ tag: 'CC-ZZZZZZ' }), /not a CarryContext tag/);
+  assert.match(await msg({ tag: 'cc-zzzzzz' }), /No lineage node cc-zzzzzz/);
+  assert.match(await msg({ tag: graph.idFor('branch', 'branch:main') }), /not a CarryContext tag|No lineage node/, 'a branch is not lineage');
+  assert.match(await msg({}), /exactly one of "tag", "session" or "file"/);
+  assert.match(await msg({ tag: c.id, session: 'cccc3333' }), /exactly one/);
+  assert.match(await msg({ tag: c.id, direction: 'left' }), /"direction" must be one of: up, down, both/);
+  assert.match(await msg({ tag: c.id, depth: 6 }), /at most 5/);
+  assert.match(await msg({ tag: c.id, depth: 0 }), /at least 1/);
+  assert.match(await msg({ tag: c.id, command: 'rm -rf /' }), /Unknown argument "command"/);
+});
+
+test('get_lineage: a cycle in the graph ends the walk', async () => {
+  const { cwd, graph, a, c } = lineageProject();
+  graph.addEdge({ from: a.id, to: c.id, type: 'continues', by: 'user' }); // a ← b ← c ← a
+  const out = await server(cwd).text('get_lineage', { tag: c.id, depth: 5 });
+  for (const list of [out.split('# Came from')[1].split('# Led to')[0], out.split('# Led to')[1]]) {
+    assert.equal(list.match(new RegExp(`step \\d: \\*\\*${a.id}\\*\\*`, 'g')).length, 1, 'each node once in each direction');
+  }
+});
+
+test('get_lineage: its on/off setting, like every tool', async () => {
+  const { cwd, c } = lineageProject();
+  let cfg = config({ tools: { get_lineage: false } });
+  const s = server(cwd, () => cfg);
+  assert.ok(!(await s.rpc('tools/list')).result.tools.some((t) => t.name === 'get_lineage'));
+  const off = await s.call('get_lineage', { tag: c.id });
+  assert.equal(off.isError, true);
+  assert.match(off.content[0].text, /turned off .*carrycontext\.mcp\.tools\.get_lineage is false/);
+  cfg = config();
+  assert.match(await s.text('get_lineage', { tag: c.id }), /Test the importer/);
 });

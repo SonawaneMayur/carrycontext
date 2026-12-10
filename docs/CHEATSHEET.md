@@ -22,7 +22,8 @@ CarryContext carries what an AI coding session knew into the next one, in any as
 | **Verified handoffs** | Checks the session's claims (files edited, tests passed) against git and recorded results: ✅ ⚠️ ❌ | automatic | |
 | **Search** | Typo-tolerant search over every chat and `.carrycontext` file; **Ask AI** answers from the matches | search box in the panel · **Find Handoff…** | |
 | **Decision log** | Append-only, hash-chained record of every decision; flags any later edit | **Show Decision Log** | `decisions [--verify] [--json]` |
-| **MCP server** | Read-only tools for assistants: `get_handoff`, `list_handoffs`, `search_handoffs`, `search_decisions`, `list_projects` | **Connect Assistants to the MCP Server…** | `mcp` · `mcp setup\|remove <assistant>` · `mcp status` |
+| **Lineage** | A git-graph of which chat continued, split from or merged into which, and its task and plan; filter it, or open a handoff from a node | **Show Lineage** · a session's row in the panel (Continued from, Continued in, Task, Related) | |
+| **MCP server** | Read-only tools for assistants: `get_handoff`, `list_handoffs`, `search_handoffs`, `search_decisions`, `get_lineage`, `list_projects` | **Connect Assistants to the MCP Server…** | `mcp` · `mcp setup\|remove <assistant>` · `mcp status` |
 | **PR descriptions** | "Why these changes": goal, decisions, checks, open steps; copy it or save it as a git note | **PR Description From Handoff…** | `pr-body [--git-note]` |
 | **Secret audit** | Finds keys and tokens in assistant chat logs and CarryContext files, masked, with file and line | **Check for Leaked Secrets…** | `audit [--all] [--json]` |
 | **Parallel stories** | A branch, folder (git worktree) and window per story, all sharing one store | **Start Stories in Their Own Folders…** | `start-story --id ID --title T` |
