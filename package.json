@@ -166,6 +166,12 @@
         "icon": "$(graph)"
       },
       {
+        "command": "carrycontext.showLineage",
+        "title": "Show Lineage",
+        "category": "CarryContext",
+        "icon": "$(git-branch)"
+      },
+      {
         "command": "carrycontext.exportUsage",
         "title": "Export Usage as CSV…",
         "category": "CarryContext"
@@ -405,6 +411,11 @@
               "default": true,
               "description": "Decisions from the append-only log, with its integrity."
             },
+            "get_lineage": {
+              "type": "boolean",
+              "default": true,
+              "description": "Which chat continued, split from or merged into which, and its task and plan."
+            },
             "list_projects": {
               "type": "boolean",
               "default": true,
@@ -419,6 +430,7 @@
             "list_handoffs": true,
             "search_handoffs": true,
             "search_decisions": true,
+            "get_lineage": true,
             "list_projects": true
           }
         },
@@ -604,6 +616,11 @@
           "command": "carrycontext.exportUsage",
           "when": "view == carrycontext.handoffs",
           "group": "usage@2"
+        },
+        {
+          "command": "carrycontext.showLineage",
+          "when": "view == carrycontext.handoffs",
+          "group": "lineage@1"
         }
       ],
       "view/item/context": [

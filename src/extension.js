@@ -148,6 +148,7 @@ function activate(context) {
     log: (line) => output.appendLine(line),
   });
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('carrycontext.search', searchView));
+  require('./features/lineage').register({ context, cwd, output }); // CarryContext: Show Lineage
   // The panel's filter button: the context key picks which of its two icons is shown.
   const showCurrentOnly = async (on) => {
     await context.workspaceState.update('currentBranchOnly', on);
