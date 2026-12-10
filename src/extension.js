@@ -12,13 +12,14 @@ const { currentBranch, headFile, localBranches, defaultBase } = require('./core/
 const { installClaudeHooks, updateHookSettings, writeHookScript, hooksInstalled, processPayload, pendingPayloads } = require('./core/claudeHooks');
 const { getProvider, listProviders } = require('./providers');
 const { getLlm, listLlms } = require('./llm');
-const { ago, readText, readJson, listFiles, mtime, tildify, shellQuote: posixQuote } = require('./core/util');
+const { ago, readText, readJson, listFiles, mtime, tildify, shellQuoteFor } = require('./core/util');
 const { renderLogs } = require('./core/decisions');
 const { buildPrBody, writeGitNote } = require('./core/prnote');
 const { sanitize } = require('./core/sanitize');
 const { runAudit, renderAuditReport } = require('./security/audit');
 const { setupClient, removeClient, clientStatus, refreshLauncher } = require('./mcp/clients');
 const { HandoffTree } = require('./sidebar');
+const { register: registerResume } = require('./features/resume');
 const { SearchView } = require('./searchView');
 
 const POLL_MS = 30000;
@@ -758,6 +759,7 @@ function activate(context) {
   };
 
   for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, fn));
+  registerResume(context, { cwd, getProvider, shellQuote: (s) => shellQuote(s), launch, handoffFile: (dir) => paths(dir).handoff, output });
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -895,7 +897,7 @@ async function launch(cwd, providerId) {
   }
 }
 
-const shellQuote = (s) => (process.platform === 'win32' ? `"${s.replace(/"/g, '\\"')}"` : posixQuote(s));
+const shellQuote = (s) => shellQuoteFor(process.platform)(s);
 
 function deactivate() {}
 

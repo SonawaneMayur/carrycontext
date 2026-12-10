@@ -63,4 +63,8 @@ module.exports = {
   launch: {
     terminal: (prompt, quote) => `gemini -i ${quote(prompt)}`,
   },
+
+  // No `resume` on purpose. Gemini CLI's `--resume` takes "latest" or a list number, as far as is documented
+  // (could not be run here: gemini isn't installed), and our ids are `session-…` file names, so resuming
+  // could open a different session than the one asked for. Resuming falls back to the handoff.
 };

@@ -10,6 +10,7 @@ const { usageSummary, describe, sessionOnBranch, handoffSize } = require('./core
 const { currentBranch, branchSlug } = require('./core/git');
 const { parseSections } = require('./core/summarize');
 const { getProvider } = require('./providers');
+const { tagOf } = require('./core/graph/tags');
 const { ago, readText, tildify } = require('./core/util');
 
 const SESSIONS_PER_PROVIDER = 5;
@@ -20,7 +21,7 @@ const { Collapsed, Expanded, None } = vscode.TreeItemCollapsibleState;
  * A row, plus what its children are made from.
  * @typedef {import('./core/catalog').Branch} Branch
  * @typedef {import('./core/catalog').Session} Session
- * @typedef {vscode.TreeItem & {kind?: string, branch?: Branch, session?: Session, branches?: Branch[], file?: string, chatKey?: string}} Row
+ * @typedef {vscode.TreeItem & {kind?: string, branch?: Branch, session?: Session, branches?: Branch[], file?: string, chatKey?: string, resumeRef?: {tag?: string, provider?: string, sessionId?: string, file?: string}}} Row
  * @typedef {{keys: Set<string>, files: Set<string>, words: string[]}} Matches  what the search box found
  */
 
@@ -221,7 +222,9 @@ class HandoffTree {
         item.description = `${adapter.label} · ${ago(ref.updatedAt)}`;
         item.tooltip = `${tildify(ref.path)}\nClick to create a handoff from this conversation`;
         item.iconPath = new vscode.ThemeIcon('comment');
-        item.contextValue = 'session';
+        item.contextValue = 'session resumable';
+        item.resumeRef = { tag: tagOf(`${ref.provider}:${ref.id}`), provider: ref.provider, sessionId: ref.id };
+        item.tooltip = `${item.tooltip}\n${item.resumeRef.tag} · ${ref.id}`;
         item.command = { command: 'carrycontext.compactThisSession', title: 'Create handoff', arguments: [ref] };
         items.push(item);
       }
@@ -272,7 +275,13 @@ function sessionItem(session, branch) {
   item.id = `session:${branch.slug ?? ''}:${session.key}`;
   item.description = [session.description, ago(session.at)].filter(Boolean).join(' · ');
   item.iconPath = new vscode.ThemeIcon('comment-discussion');
-  return opens(item, session.file);
+  opens(item, session.file);
+  const first = session.sessionIds?.[0];
+  if (session.tag || first) {
+    item.contextValue = 'handoffFile resumable';
+    item.resumeRef = { tag: session.tag || undefined, provider: first?.provider, sessionId: first?.id, file: session.file };
+  }
+  return item;
 }
 
 /**
@@ -320,6 +329,8 @@ function sessionTooltip(session, branch, usage, context) {
   if (v) md.appendMarkdown(`\n\n✅ ${v.verified} verified · ⚠️ ${v.unverified} unverified · ❌ ${v.contradicted} contradicted`);
   if (usage) md.appendMarkdown('\n\n**Usage:** ').appendText(usage);
   if (text) md.appendMarkdown('\n\n**Handoff:** ').appendText(handoffSize(text, context));
+  const first = session.sessionIds?.[0];
+  if (session.tag || first) md.appendMarkdown('\n\n**Tag:** ').appendText(session.tag || '(none yet)').appendMarkdown(first ? ' · **Session ID:** ' : '').appendText(first?.id || '');
   md.appendMarkdown('\n\n').appendText(`${earlier ? `${earlier} earlier version${earlier === 1 ? '' : 's'} · ` : ''}${tildify(session.file)}`);
   return md;
 }
