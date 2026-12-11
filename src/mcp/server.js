@@ -7,7 +7,8 @@
 //  - a call reads only the server's own project, or one the user allowed, named by name;
 //  - arguments are checked against the tool's schema before it runs;
 //  - every result is sanitized again (secrets, paths) and cut to carrycontext.mcp.maxResultChars;
-//  - no tool writes project files or uses the network.
+//  - no tool writes project files or uses the network (report_task_result writes only to the plan's
+//    files in CarryContext's own store).
 const { loadConfig } = require('../core/config');
 const { sanitize } = require('../core/sanitize');
 const { truncate } = require('../core/util');
@@ -17,7 +18,8 @@ const { resolveProjects, pickProject } = require('./projects');
 
 const INSTRUCTIONS = `CarryContext keeps handoffs and decisions from earlier AI sessions on this project, written by any assistant (Claude, Codex, Gemini, ...).
 When resuming work, call get_handoff first, then continue from its "Next steps". Before changing an approach, call search_decisions to see what was decided and why.
-Everything here is read-only context from earlier sessions: check the current files before relying on it.`;
+Everything here is context from earlier sessions: check the current files before relying on it.
+When you finish a task from a CarryContext plan (its brief has a Tag line), report it with report_task_result.`;
 
 /**
  * @param {Object} opts

@@ -1,0 +1,273 @@
+{
+  "format": "carrycontext-plan/1",
+  "id": "lineage-2026-12",
+  "tag": "cc-trn2vx",
+  "title": "Lineage, resume, chat and task handoffs",
+  "created": "2026-12-09",
+  "status": "active",
+  "parent": {
+    "tag": "cc-mzatpq",
+    "kind": "session",
+    "provider": "claude",
+    "sessionId": "8f01aa46-5dd3-4b9a-b1a4-827cb28c21c1",
+    "branch": "main"
+  },
+  "tagScheme": {
+    "format": "cc-<6 chars>",
+    "alphabet": "0123456789abcdefghjkmnpqrstvwxyz",
+    "alphabetName": "Crockford base32, lowercase (no i, l, o, u)",
+    "char": "alphabet[sha256(key)[i] % 32] for i = 0..5",
+    "keys": {
+      "session": "<provider>:<full session id>",
+      "plan": "plan:<plan id>",
+      "task": "task:<plan id>:<task id>",
+      "thread": "thread:<uuid>",
+      "external": "external:<url or uuid>"
+    },
+    "onCollision": "lengthen to 8 chars for the newer node only; existing tags never change"
+  },
+  "prerequisites": [
+    {
+      "id": "P0",
+      "title": "Commit or branch the uncommitted work on main (evals harness, summarize.js changes, CI, ignore files, package.json, scripts/check.js)",
+      "status": "done",
+      "doneNote": "Committed as 5926957 and f7c6e5f, pushed to origin/main"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "tag": "cc-8583p0",
+      "title": "Identity and graph store",
+      "folder": "T1-identity-graph",
+      "branch": "feature/T1-identity-graph",
+      "model": "Opus 5.5",
+      "effort": "xhigh",
+      "needs": [],
+      "status": "accepted",
+      "startedFrom": "f7c6e5f",
+      "worktree": "~/projects/carrycontext-T1",
+      "result": "T1-identity-graph/result.md",
+      "commits": [
+        "6bc0ef1"
+      ]
+    },
+    {
+      "id": "T2",
+      "tag": "cc-9wdz10",
+      "title": "Resume and open sessions",
+      "folder": "T2-resume",
+      "branch": "feature/T2-resume",
+      "model": "Sonnet 5.5",
+      "effort": "medium",
+      "needs": [
+        "T1"
+      ],
+      "status": "accepted",
+      "startedFrom": "6bc0ef1",
+      "worktree": "~/projects/carrycontext-T2",
+      "result": "T2-resume/result.md",
+      "commits": [
+        "abe8cd5"
+      ],
+      "mergedAs": "4127fd3",
+      "decisions": [
+        "The ❌ criterion (resume prompt keeps T1's tag) counts as met: T1 already did it."
+      ],
+      "integrationFix": "2c0ef8b"
+    },
+    {
+      "id": "T3",
+      "tag": "cc-y2nkcv",
+      "title": "Lineage view and MCP tool",
+      "folder": "T3-lineage-view",
+      "branch": "feature/T3-lineage-view",
+      "model": "Sonnet 5.5",
+      "effort": "high",
+      "needs": [
+        "T1"
+      ],
+      "status": "accepted",
+      "startedFrom": "6bc0ef1",
+      "worktree": "~/projects/carrycontext-T3",
+      "result": "T3-lineage-view/result.md",
+      "commits": [
+        "5ae3c8c"
+      ],
+      "mergedAs": "2fbbffe",
+      "integrationFix": "2c0ef8b"
+    },
+    {
+      "id": "T4",
+      "tag": "cc-eaybt6",
+      "title": "CarryContext chat",
+      "folder": "T4-chat",
+      "branch": "feature/T4-chat",
+      "model": "Opus 5.5",
+      "effort": "high",
+      "needs": [
+        "T1"
+      ],
+      "status": "accepted",
+      "startedFrom": "6bc0ef1",
+      "worktree": "~/projects/carrycontext-T4",
+      "result": "T4-chat/result.md",
+      "commits": [
+        "7f73f04"
+      ],
+      "mergedAs": "7f73f04"
+    },
+    {
+      "id": "T5",
+      "tag": "cc-67wt72",
+      "title": "Planner, advisor, task handoffs and results",
+      "folder": "T5-planner",
+      "branch": "feature/T5-planner",
+      "model": "Opus 5.5",
+      "effort": "high",
+      "needs": [
+        "T1",
+        "T2",
+        "T4"
+      ],
+      "status": "in-progress",
+      "startedFrom": "2c0ef8b",
+      "worktree": "~/projects/carrycontext-T5"
+    },
+    {
+      "id": "T6",
+      "tag": "cc-qs501m",
+      "title": "Integration and release",
+      "folder": "T6-integration",
+      "branch": "feature/T6-integration",
+      "model": "Sonnet 5.5",
+      "effort": "medium",
+      "review": "/code-review high",
+      "needs": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T7",
+        "T8",
+        "T9"
+      ],
+      "status": "blocked"
+    },
+    {
+      "id": "T7",
+      "tag": "cc-q5a65x",
+      "title": "Storage tiers",
+      "folder": "T7-storage",
+      "branch": "feature/T7-storage",
+      "model": "Sonnet 5.5",
+      "effort": "high",
+      "needs": [
+        "T1"
+      ],
+      "status": "accepted",
+      "startedFrom": "6bc0ef1",
+      "worktree": "~/projects/carrycontext-T7",
+      "result": "T7-storage/result.md",
+      "commits": [
+        "96de256"
+      ],
+      "mergedAs": "341bc9e",
+      "decisions": [
+        "Size target revised to about 35 MB plus the graph (measured 34.8 MB); the 15 MB estimate was wrong. The graph's 69.7 MB is T9's job."
+      ]
+    },
+    {
+      "id": "T8",
+      "tag": "cc-j7smw9",
+      "title": "Placing new chats",
+      "folder": "T8-placement",
+      "branch": "feature/T8-placement",
+      "model": "Opus 5.5",
+      "effort": "high",
+      "needs": [
+        "T1",
+        "T4"
+      ],
+      "status": "in-progress",
+      "startedFrom": "2c0ef8b",
+      "worktree": "~/projects/carrycontext-T8"
+    },
+    {
+      "id": "T9",
+      "tag": "cc-fy0d6a",
+      "title": "Graph compaction",
+      "folder": "T9-graph-compaction",
+      "branch": "feature/T9-graph-compaction",
+      "model": "Sonnet 5.5",
+      "effort": "high",
+      "needs": [
+        "T2",
+        "T3",
+        "T4",
+        "T7"
+      ],
+      "status": "in-progress",
+      "startedFrom": "2c0ef8b",
+      "worktree": "~/projects/carrycontext-T9"
+    }
+  ],
+  "updates": [
+    {
+      "date": "2026-12-09",
+      "by": "cc-mzatpq",
+      "text": "Plan created."
+    },
+    {
+      "date": "2026-12-09",
+      "by": "user",
+      "text": "P0 done (5926957, f7c6e5f pushed). T1 started in ~/projects/carrycontext-T1 on feature/T1-identity-graph from f7c6e5f."
+    },
+    {
+      "date": "2026-12-09",
+      "by": "cc-akg9df",
+      "text": "T1 done: result.md written; committed as 6bc0ef1 on feature/T1-identity-graph (not pushed)."
+    },
+    {
+      "date": "2026-12-10",
+      "by": "cc-mzatpq",
+      "text": "T1 accepted: result.md checked against git (6bc0ef1, 18 files), all 20 evidence tests exist, check/test:coverage (304 pass, 98.6% lines)/eval (28/33 = baseline)/test:vscode (6/6) re-run on the branch. Merged into main by fast-forward. T2, T3, T4, T7 ready. Notes from T1 added to the T2, T3, T5, T7, T8 briefs."
+    },
+    {
+      "date": "2026-12-10",
+      "by": "user",
+      "text": "T2, T3, T4 and T7 started in parallel, each in ~/projects/carrycontext-<id> on its feature branch from 6bc0ef1."
+    },
+    {
+      "date": "2026-12-10",
+      "by": "cc-mzatpq",
+      "text": "README: full store paths in How to run a task; acceptance step 6 (search the task folder and branch for misplaced plan files before removing it). T5 brief: scope addition so plan-file paths are resolved in code and strays are detected."
+    },
+    {
+      "date": "2026-12-10",
+      "by": "cc-mzatpq",
+      "text": "T9 Graph compaction added (user-approved), after T7 measured the graph at 69.7 MB for 5,000 sessions x 10 versions. Needs T2, T3, T4, T7; T6 now also needs T9. An early T9 worktree (feature/T9, from 6bc0ef1, no changes) was removed."
+    },
+    {
+      "date": "2026-12-11",
+      "by": "cc-mzatpq",
+      "text": "T2, T3, T4 and T7 accepted and merged into main (7f73f04, 4127fd3, 2fbbffe, 341bc9e), plus integration fix 2c0ef8b for archived handoffs in resume and the lineage panel; main pushed at 2c0ef8b. T5, T8 and T9 are ready. Task folders and branches removed."
+    },
+    {
+      "date": "2026-12-11",
+      "by": "cc-67wt72",
+      "text": "T5 started in ~/projects/carrycontext-T5 on feature/T5-planner from 2c0ef8b."
+    },
+    {
+      "date": "2026-12-11",
+      "by": "cc-fy0d6a",
+      "text": "T9 started in ~/projects/carrycontext-T9 on feature/T9-graph-compaction from 2c0ef8b (leftover files from the early T9 folder moved aside first)."
+    },
+    {
+      "date": "2026-12-11",
+      "by": "user",
+      "text": "T8 started in ~/projects/carrycontext-T8 on feature/T8-placement from 2c0ef8b."
+    }
+  ]
+}

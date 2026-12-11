@@ -892,5 +892,6 @@ module.exports = {
   syncTargets,
   resumePrompt,
   ensureGitignore,
+  renderDoc,
   SECTIONS,
 };

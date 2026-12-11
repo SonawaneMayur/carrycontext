@@ -27,6 +27,7 @@ const MAX_ANSWER_TOKENS = 800;
  * @property {string} system
  * @property {string} prompt
  * @property {any} [token]   a cancellation token, passed through to vscode.lm
+ * @property {number} [maxTokens]   the longest answer, for CarryContext's own clients (default 800; the planner needs more)
  *
  * @typedef {Object} ChatModel
  * @property {string} id            'vscode-lm', 'summarizer', 'apple' or 'ollama'
@@ -76,7 +77,7 @@ function fromClient(id, client, { label, model, baseUrl, apiKey, contextChars })
     label,
     contextChars,
     /** @param {CompleteArgs} a */
-    complete: (a) => client.complete({ model, baseUrl, apiKey, system: a.system, prompt: a.prompt, maxTokens: MAX_ANSWER_TOKENS }),
+    complete: (a) => client.complete({ model, baseUrl, apiKey, system: a.system, prompt: a.prompt, maxTokens: a.maxTokens || MAX_ANSWER_TOKENS }),
   };
 }
 

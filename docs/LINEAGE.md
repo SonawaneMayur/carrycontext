@@ -79,7 +79,7 @@ Strings are cut at 1,000 characters and lists at 50 items. `undefined` values ar
 | `touches` | session → file | saving a handoff (the session's edited files, at most 50) |
 | `on_branch` | session → branch | saving a handoff |
 | `handoff_of` | handoff → session | saving a handoff |
-| `result_of` | result → task | (later tasks) |
+| `result_of` | result → task | a task's result.md, from `report_task_result` or written by hand (`explicit`): the result is a `handoff` node keyed `handoff:tasks/<plan>/<task folder>/result.md`, also `handoff_of` the session that reported it when the graph knows it |
 | `root` | a session → itself | the user keeping a session as new (a self-loop) |
 
 `ancestors()` and `descendants()` follow `continues`, `forks`, `merges` and `part_of`.
@@ -272,7 +272,7 @@ The first time a project's graph is opened and no log exists yet, one process (u
   - its tasks (under theirs), each `part_of` the plan;
   - the session the plan was made in (`parent`), which the plan `continues`.
 
-  Plans created later are not imported: whatever writes them adds them to the graph itself.
+  Plans created later are not imported: whatever writes them adds them to the graph itself. CarryContext's planner (src/core/tasks/store.js) does, with `importPlan`, plus a `continues` link (`auto`, 0.7) to the chat most recently active on the branch, if it was active in the last 2 hours. Status changes are written with `addNode` without `fillOnly`.
 - **Saved handoffs:** for every session in the catalog, across branches:
   - a session node:
     - Handoffs with a `Session IDs` line give full ids, the first under the handoff's `Tag`.

@@ -546,7 +546,7 @@ test('participant: /lineage reads the graph without a model; /plan and /place ar
 
   r = await run('plan', 'ship it');
   assert.equal(r.text(), chat.PLACEHOLDERS.plan);
-  assert.match(r.text(), /coming in T5/);
+  assert.match(r.text(), /Use "CarryContext: Plan Tasks…"/);
   r = await run('place');
   assert.match(r.text(), /coming in T8/);
 
@@ -630,7 +630,7 @@ test('feature checks: without the chat or language-model APIs (or with ones that
   const pkg = require('../package.json');
   const contributed = pkg.contributes.chatParticipants[0];
   assert.equal(contributed.id, chat.PARTICIPANT_ID);
-  assert.deepEqual(contributed.commands.map((c) => c.name), ['ask', 'lineage', 'plan', 'place']);
+  assert.deepEqual(contributed.commands.map((c) => c.name), ['ask', 'lineage', 'plan', 'collect', 'place']);
   assert.deepEqual(pkg.contributes.configuration.properties['carrycontext.chat.model'].enum, ['auto', 'vscode-lm', 'summarizer', 'apple', 'ollama']);
 });
 

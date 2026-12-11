@@ -5,5 +5,6 @@ require('./handoffs');
 require('./decisions');
 require('./lineage');
 require('./projects');
+require('./tasks');
 
 module.exports = require('../registry');

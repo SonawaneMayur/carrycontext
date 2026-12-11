@@ -183,6 +183,31 @@
         "icon": "$(git-branch)"
       },
       {
+        "command": "carrycontext.planTasks",
+        "title": "Plan Tasks…",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.startTask",
+        "title": "Start Task…",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.collectTaskResults",
+        "title": "Collect Task Results",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.acceptTask",
+        "title": "Accept Task",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.removeTaskFolder",
+        "title": "Remove Task Folder…",
+        "category": "CarryContext"
+      },
+      {
         "command": "carrycontext.exportUsage",
         "title": "Export Usage as CSV…",
         "category": "CarryContext"
@@ -265,7 +290,11 @@
           },
           {
             "name": "plan",
-            "description": "Plan tasks for a goal (coming in T5)"
+            "description": "Split a goal into tasks, with a model and effort for each, and review before writing: /plan <goal>"
+          },
+          {
+            "name": "collect",
+            "description": "Check a plan's task results against git and write its report: /collect [plan id]"
           },
           {
             "name": "place",
@@ -332,6 +361,61 @@
             "Only Ollama on localhost: nothing leaves your machine"
           ],
           "markdownDescription": "Which model answers in the CarryContext chat (`@carrycontext` in the Chat view, and **Ask AI** in the Search panel). Every answer says which model wrote it. The chat sends excerpts of your handoffs, with secrets redacted, to that model. User settings only: a workspace or repo cannot change it."
+        },
+        "carrycontext.advisor.tiers": {
+          "type": "object",
+          "scope": "machine",
+          "markdownDescription": "The model and effort the task advisor recommends for each tier (`light`, `standard`, `deep`), per provider. The tier comes from rules: how many files and modules a task touches, whether it changes a data format or contract or touches security, how many tasks depend on it, and how unclear it is. **Codex and Gemini are empty on purpose:** CarryContext doesn't guess other providers' model names, so set them yourself, e.g. `\"codex\": {\"deep\": {\"model\": \"…\", \"effort\": \"high\"}}`.",
+          "properties": {
+            "claude": {
+              "type": "object",
+              "description": "claude: light, standard and deep, each {\"model\", \"effort\", \"cliModel\"?}"
+            },
+            "codex": {
+              "type": "object",
+              "description": "codex: light, standard and deep, each {\"model\", \"effort\", \"cliModel\"?}"
+            },
+            "gemini": {
+              "type": "object",
+              "description": "gemini: light, standard and deep, each {\"model\", \"effort\", \"cliModel\"?}"
+            }
+          },
+          "default": {
+            "claude": {
+              "light": {
+                "model": "Haiku 5.5",
+                "effort": "low",
+                "cliModel": "claude-haiku-5-5"
+              },
+              "standard": {
+                "model": "Sonnet 5.5",
+                "effort": "medium",
+                "cliModel": "claude-sonnet-5-5"
+              },
+              "deep": {
+                "model": "Opus 5.5",
+                "effort": "high",
+                "cliModel": "claude-opus-5-5"
+              }
+            },
+            "codex": {},
+            "gemini": {}
+          }
+        },
+        "carrycontext.tasks.passModel": {
+          "type": "boolean",
+          "scope": "machine",
+          "default": false,
+          "markdownDescription": "When **Start Task…** opens a task's folder, start `claude --model … --effort …` there with the task's recommended model and effort, instead of a plain new chat. Off: the recommendation is only shown. Claude Code only."
+        },
+        "carrycontext.tasks.checkCommands": {
+          "type": "array",
+          "scope": "machine",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Commands **Run checks** runs in each task's folder, in a visible terminal, after **Collect Task Results**. Empty: `npm run check`, `npm test` and `npm run test:coverage`, for the scripts the folder's package.json has. Nothing runs unless you click Run checks."
         },
         "carrycontext.sources": {
           "type": "array",
@@ -515,6 +599,11 @@
               "type": "boolean",
               "default": true,
               "description": "The projects the server may read."
+            },
+            "report_task_result": {
+              "type": "boolean",
+              "default": true,
+              "description": "Lets a task's session write its result.md into the plan's folder in the store, and set the task to done."
             }
           },
           "additionalProperties": {
@@ -526,7 +615,8 @@
             "search_handoffs": true,
             "search_decisions": true,
             "get_lineage": true,
-            "list_projects": true
+            "list_projects": true,
+            "report_task_result": true
           }
         },
         "carrycontext.mcp.maxResultChars": {
