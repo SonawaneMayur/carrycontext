@@ -10,6 +10,7 @@ const { sandbox } = require('./helpers/env');
 const env = sandbox();
 const { LineageView, renderHtml, buildGraphData, matchesFilter, handoffFor, sessionLinks, resolveFocus, defaultFocus } = require('../src/lineageView');
 const { openGraph } = require('../src/core/graph/store');
+const pack = require('../src/core/pack');
 test.after(() => env.cleanup());
 
 const T0 = Date.parse('2026-12-01T00:00:00Z');
@@ -296,6 +297,44 @@ test('Open handoff opens the newest saved file that is still there, only from in
   await send({ type: 'open', key: ids[4] });
   assert.equal(last('error').text, 'That handoff file is no longer saved.');
   assert.equal(calls.opened.length, 2);
+});
+
+test('Open handoff finds a handoff the storage tiers compressed or archived, and nothing outside the store', async () => {
+  const { cwd, graph, ids, file } = project();
+  const { v, send, calls, last } = view(cwd);
+  await send({ type: 'ready' });
+  const store = path.join(cwd, '.carrycontext');
+
+  // Compressed in place: the graph still names the .md, the .md.gz is opened.
+  pack.compressHandoff(file);
+  v.show(ids[4]);
+  await send({ type: 'select', key: ids[4] });
+  assert.deepEqual([last('detail').hasHandoff, last('detail').missing], [true, false]);
+  await send({ type: 'open', key: ids[4] });
+  assert.deepEqual(calls.opened, [`${file}.gz`]);
+
+  // Archived with the rest of a finished branch: opened by its archive address, with its text.
+  const name = 'claude-session-5--y.md';
+  const handoffs = path.join(store, 'handoffs');
+  const branchFile = path.join(handoffs, 'feature__x', name);
+  fs.mkdirSync(path.dirname(branchFile), { recursive: true });
+  fs.writeFileSync(branchFile, '# Handoff\n\nArchived pelicans.\n');
+  const node = graph.addNode({ kind: 'handoff', key: `handoff:handoffs/feature__x/${name}`, attrs: { file: `handoffs/feature__x/${name}`, at: at(6), session: ids[5] } });
+  graph.addEdge({ from: node.id, to: ids[5], type: 'handoff_of' });
+  pack.addToArchive(handoffs, 'feature__x', [{ file: name, at: Date.now(), meta: {}, text: fs.readFileSync(branchFile, 'utf8') }]);
+  fs.rmSync(branchFile);
+  v.show(ids[5]);
+  await send({ type: 'open', key: ids[5] });
+  const address = calls.opened[1];
+  assert.equal(address, `${pack.archivePath(handoffs, 'feature__x')}#${name}`);
+  assert.match(pack.readHandoffText(address), /Archived pelicans/);
+
+  // The same lookup, directly: every form, and never a path outside the store's handoffs folder.
+  assert.equal(pack.findHandoff(store, 'handoffs/claude-session-4--x.md'), `${file}.gz`);
+  assert.equal(pack.findHandoff(store, `handoffs/feature__x/${name}`), address);
+  for (const bad of ['handoffs/feature__x/not-there.md', 'handoffs/../../README.md', '../outside.md', '/etc/passwd.md', 'handoffs/x.txt', '', undefined]) {
+    assert.equal(pack.findHandoff(store, bad), null, String(bad));
+  }
 });
 
 test('a handoff node that names a file outside the store is never opened', async () => {

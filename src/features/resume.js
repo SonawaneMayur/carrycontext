@@ -3,13 +3,12 @@
 // and a vscode:// link. The logic that decides what to run lives in core/resume.js; this file is the
 // VS Code side. Everything that runs goes through one place, resume(), so every way in asks the same
 // questions and falls back the same way.
-const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const { openGraph } = require('../core/graph/store');
 const { isTag } = require('../core/graph/tags');
 const { mainFolder } = require('../core/git');
-const { parseResumeLink, lookup, planResume, handoffLenses, describePlan } = require('../core/resume');
+const { parseResumeLink, lookup, planResume, handoffLenses, describePlan, handoffToCopy } = require('../core/resume');
 
 const SHOW_LINEAGE = 'carrycontext.showLineage'; // added by T3; the lens is hidden until it exists
 
@@ -72,9 +71,9 @@ function register(context, deps) {
     const pick = await vscode.window.showWarningMessage(`Can't reopen that session: ${reason}.`, NEW, COPY);
     if (pick === NEW) return provider ? deps.launch(cwd, provider) : undefined;
     if (pick === COPY) {
-      const file = ref.file && fs.existsSync(ref.file) ? ref.file : deps.handoffFile(cwd);
-      if (!fs.existsSync(file)) return vscode.window.showInformationMessage('There is no handoff to copy yet.');
-      await vscode.env.clipboard.writeText(fs.readFileSync(file, 'utf8'));
+      const text = handoffToCopy(ref.file, deps.handoffFile(cwd));
+      if (!text) return vscode.window.showInformationMessage('There is no handoff to copy yet.');
+      await vscode.env.clipboard.writeText(text);
       return vscode.window.showInformationMessage('Handoff copied. Paste it as the first message in any LLM chat.');
     }
     return undefined;

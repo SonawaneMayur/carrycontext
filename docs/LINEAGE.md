@@ -327,7 +327,7 @@ focusSubgraph(graph, id, { depth = 2, expanded? }): { nodes, edges, stubs } | nu
 | `select` | a node | reply with whether it has a handoff on disk and whether it can be resumed |
 | `focus` | a node | Focus mode on it |
 | `expand` | a stub | show 2 more steps beyond it |
-| `open` | a session | open its newest saved handoff that still exists, from inside the store only |
+| `open` | a session | open its newest saved handoff that still exists, plain, compressed or archived (`findHandoff` in pack.js), from inside the store's handoffs folder only; a packed one opens read-only |
 | `resume` | a session | run `carrycontext.resumeSession`, if it exists |
 | `copy` | a node | copy its tag |
 

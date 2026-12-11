@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { TAG_RE, isTag } = require('./graph/tags');
 const { mainFolder } = require('./git');
+const { readHandoffText } = require('./pack');
 
 /** Claude Code and Codex session ids. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -138,4 +139,15 @@ function handoffLenses(text) {
 /** A command for a terminal on this platform, with the folder it must run in; shown in the confirm dialog. */
 const describePlan = (plan) => `${plan.command}\n\nin ${plan.folder}`;
 
-module.exports = { UUID, commandOnPath, cliCheck, parseResumeLink, lookup, sessionFolder, planResume, handoffLenses, describePlan };
+/**
+ * What "Copy handoff" puts on the clipboard: the session's own handoff in whatever form it is
+ * stored (plain, compressed or archived), else the project's current handoff, else null.
+ * @param {string | undefined} file     the session's handoff, as the sidebar or a lens gave it
+ * @param {string} current              the project's current handoff.md
+ * @returns {string | null}
+ */
+function handoffToCopy(file, current) {
+  return (file && readHandoffText(file)) || readHandoffText(current) || null;
+}
+
+module.exports = { UUID, handoffToCopy, commandOnPath, cliCheck, parseResumeLink, lookup, sessionFolder, planResume, handoffLenses, describePlan };

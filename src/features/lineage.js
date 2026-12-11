@@ -4,6 +4,7 @@
 const vscode = require('vscode');
 const { LineageView } = require('../lineageView');
 const { isTag } = require('../core/graph/tags');
+const { isPacked } = require('../core/pack');
 
 const RESUME_COMMAND = 'carrycontext.resumeSession'; // T2; the Resume button only shows when it exists
 
@@ -22,7 +23,8 @@ function tagFrom(arg) {
 function register({ context, cwd, output }) {
   const view = new LineageView({
     cwd,
-    openFile: (file) => vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true }),
+    // A compressed or archived handoff isn't a file an editor can open: it opens read-only (T7).
+    openFile: (file) => (isPacked(file) ? vscode.commands.executeCommand('carrycontext.openPacked', file) : vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true })),
     canResume: async () => (await vscode.commands.getCommands(true)).includes(RESUME_COMMAND),
     resume: (tag) => vscode.commands.executeCommand(RESUME_COMMAND, tag),
     copy: async (text) => {

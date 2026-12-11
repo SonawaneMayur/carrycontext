@@ -232,6 +232,31 @@ function listArchives(handoffsDir) {
 }
 
 /**
+ * Where a handoff saved as `rel` (relative to the store, as the graph records it:
+ * "handoffs/<branch folder>/<name>.md" or "handoffs/<name>.md") is now: the plain file, its
+ * compressed copy, or its address in the branch's archive. Null when it is in none of them, or when
+ * `rel` points outside the store's handoffs folder.
+ * @param {string} storeRoot
+ * @param {string} rel
+ * @returns {string | null}
+ */
+function findHandoff(storeRoot, rel) {
+  if (typeof rel !== 'string' || !rel.endsWith('.md')) return null;
+  const handoffsDir = path.resolve(storeRoot, 'handoffs');
+  const plain = path.resolve(storeRoot, rel);
+  if (!plain.startsWith(handoffsDir + path.sep)) return null;
+  if (fs.existsSync(plain)) return plain;
+  if (fs.existsSync(`${plain}.gz`)) return `${plain}.gz`;
+  const folder = path.dirname(plain);
+  const slug = path.basename(folder);
+  // Handoffs outside git (no branch folder) are never archived.
+  if (path.dirname(folder) !== handoffsDir || !safeSlug(slug)) return null;
+  const archive = archivePath(handoffsDir, slug);
+  const name = path.basename(plain);
+  return archiveEntries(archive)?.some((e) => e.file === name) ? `${archive}${SEP}${name}` : null;
+}
+
+/**
  * Add handoffs to a branch's archive. One already there under the same name is replaced by a newer
  * copy, so archiving the same handoff twice changes nothing.
  * @param {string} handoffsDir
@@ -329,4 +354,5 @@ module.exports = {
   removeFromArchive,
   forgetCaches,
   readHandoffText,
+  findHandoff,
 };

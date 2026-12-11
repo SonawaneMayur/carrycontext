@@ -6,13 +6,13 @@
 // here, from the graph, so a message can't name one. No 'vscode' import, so all of it, but the page
 // itself, can be tested without VS Code (the page script is exercised in a real browser by hand).
 const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
 const { openGraph } = require('./core/graph/store');
 const { lineageOf } = require('./core/graph/lineage');
 const { isTag } = require('./core/graph/tags');
 const { layout, fullSubgraph, focusSubgraph, FOCUS_DEPTH } = require('./core/graph/layout');
 const { storeDir } = require('./core/config');
+const { findHandoff } = require('./core/pack');
 
 /**
  * @typedef {import('./core/graph/store').GraphStore} GraphStore
@@ -125,9 +125,10 @@ function buildGraphData(graph, { mode, focus, expanded = [] }) {
 }
 
 /**
- * The newest saved handoff file of a session that still exists. Handoffs whose versions were
- * pruned stay in the graph, so a missing file is reported, not an error. The file is resolved
- * under the store and never outside it.
+ * The newest saved handoff of a session that still exists, in whatever form it is stored: a plain
+ * file, a compressed one or an archive address (see pack.js). Handoffs whose versions were pruned
+ * stay in the graph, so a missing one is reported, not an error. It is resolved under the store's
+ * handoffs folder and never outside it.
  * @param {GraphStore} graph
  * @param {string} cwd
  * @param {string} id
@@ -141,8 +142,8 @@ function handoffFor(graph, cwd, id) {
     .filter((n) => n.kind === 'handoff' && typeof n.attrs.file === 'string')
     .sort((a, b) => String(b.attrs.at || '').localeCompare(String(a.attrs.at || '')));
   for (const h of found) {
-    const file = path.resolve(root, h.attrs.file);
-    if (file.startsWith(root + path.sep) && fs.existsSync(file)) return { file, missing: false };
+    const file = findHandoff(root, h.attrs.file);
+    if (file) return { file, missing: false };
   }
   return { file: '', missing: found.length > 0 };
 }

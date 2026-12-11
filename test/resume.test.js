@@ -8,7 +8,7 @@ const path = require('path');
 const { sandbox, hasGit, git } = require('./helpers/env');
 
 const env = sandbox();
-const { UUID, commandOnPath, parseResumeLink, lookup, planResume, handoffLenses, describePlan } = require('../src/core/resume');
+const { UUID, commandOnPath, parseResumeLink, lookup, planResume, handoffLenses, describePlan, handoffToCopy } = require('../src/core/resume');
 const { shellQuoteFor } = require('../src/core/util');
 const { openGraph } = require('../src/core/graph/store');
 const { keys, tagOf } = require('../src/core/graph/tags');
@@ -187,4 +187,26 @@ test('CodeLens sits on the Tag and Session IDs lines of a handoff, and nowhere i
   assert.deepEqual(handoffLenses('# notes\n- **Tag:** cc-akg9df'), []);
   // A Cursor rule file keeps the marker after its frontmatter.
   assert.equal(handoffLenses(`---\nalwaysApply: true\n---\n${doc}`).length, 2);
+});
+
+test("Copy handoff copies the session's own handoff, even compressed or archived; else the current one", () => {
+  const pack = require('../src/core/pack');
+  const dir = env.project();
+  const handoffs = path.join(dir, '.carrycontext', 'handoffs');
+  const current = path.join(dir, '.carrycontext', 'handoff.md');
+  fs.mkdirSync(path.join(handoffs, 'feature__x'), { recursive: true });
+  fs.writeFileSync(current, '# Current handoff\n');
+
+  const plain = path.join(handoffs, 'feature__x', 'claude-a--1.md');
+  fs.writeFileSync(plain, '# Session A\n');
+  assert.equal(handoffToCopy(plain, current), '# Session A\n');
+  const { gz } = pack.compressHandoff(plain);
+  assert.equal(handoffToCopy(gz, current), '# Session A\n', 'compressed');
+  const { archive } = pack.addToArchive(handoffs, 'feature__x', [{ file: 'claude-b--1.md', at: Date.now(), meta: {}, text: '# Session B\n' }]);
+  assert.equal(handoffToCopy(`${archive}#claude-b--1.md`, current), '# Session B\n', 'archived: not the current handoff');
+
+  assert.equal(handoffToCopy(path.join(handoffs, 'gone.md'), current), '# Current handoff\n', 'a session file that is gone');
+  assert.equal(handoffToCopy(undefined, current), '# Current handoff\n', 'no session file');
+  fs.rmSync(current);
+  assert.equal(handoffToCopy(undefined, current), null, 'nothing to copy');
 });
