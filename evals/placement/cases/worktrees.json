@@ -1,0 +1,19 @@
+{
+  "about": "A plan with tasks in their own worktrees: the first chat in each opens with its brief, later ones continue it (T1 already links them to the task), a superseded task, a SessionStart handoff, a resume prompt and a review chat on main",
+  "tasks": [
+    { "id": "T1", "title": "Importer", "branch": "feature/T1-importer", "folder": "T1-importer" },
+    { "id": "T2", "title": "Exporter", "branch": "feature/T2-exporter", "folder": "T2-exporter" },
+    { "id": "T3", "title": "Docs", "branch": "feature/T3-docs", "folder": "T3-docs", "status": "superseded" }
+  ],
+  "sessions": [
+    { "id": "p1", "start": "2026-11-10T09:00:00Z", "end": "2026-11-10T11:00:00Z", "branch": "main", "title": "Plan the data pipeline", "goal": "Split the pipeline into importer and exporter tasks", "first": "Plan the importer and exporter work as tasks", "parent": null },
+    { "id": "a1", "start": "2026-11-10T11:30:00Z", "end": "2026-11-10T12:30:00Z", "branch": "feature/T1-importer", "folder": "../proj-T1", "title": "Importer core", "goal": "Read CSV rows into records", "files": ["src/importer/index.js"], "first": "Read /home/u/proj/.carrycontext/tasks/plan-worktrees/T1-importer/brief.md, and do that task.", "parent": "T1" },
+    { "id": "b1", "start": "2026-11-10T11:35:00Z", "end": "2026-11-10T12:40:00Z", "branch": "feature/T2-exporter", "folder": "../proj-T2", "title": "Exporter core", "goal": "Write records out as JSON", "files": ["src/exporter/index.js"], "first": "Read /home/u/proj/.carrycontext/tasks/plan-worktrees/T2-exporter/brief.md, and do that task.", "parent": "T2" },
+    { "id": "a2", "start": "2026-11-10T13:00:00Z", "end": "2026-11-10T14:00:00Z", "branch": "feature/T1-importer", "folder": "../proj-T1", "title": "Importer empty rows", "goal": "Skip empty CSV rows", "files": ["src/importer/index.js", "src/importer/rows.js"], "first": "Continue: handle empty CSV rows in the importer", "parent": "a1" },
+    { "id": "b2", "start": "2026-11-10T13:10:00Z", "end": "2026-11-10T14:00:00Z", "branch": "feature/T2-exporter", "folder": "../proj-T2", "title": "Exporter timezones", "goal": "Write dates in UTC", "files": ["src/exporter/dates.js"], "first": "The exporter writes dates in the wrong timezone", "parent": "b1" },
+    { "id": "a3", "start": "2026-11-11T09:00:00Z", "end": "2026-11-11T10:00:00Z", "branch": "feature/T1-importer", "folder": "../proj-T1", "title": "Importer tests", "goal": "Tests for malformed rows", "files": ["test/importer.test.js", "src/importer/rows.js"], "first": "Add importer tests for malformed rows", "injected": "a2", "parent": "a2" },
+    { "id": "p2", "start": "2026-11-11T11:00:00Z", "end": "2026-11-11T12:00:00Z", "branch": "main", "title": "Pipeline status review", "goal": "Where the importer and exporter tasks stand", "first": "Review where the data pipeline plan stands: are the importer and exporter tasks on track?", "parent": "p1" },
+    { "id": "c1", "start": "2026-11-11T13:00:00Z", "end": "2026-11-11T14:00:00Z", "branch": "feature/T3-docs", "folder": "../proj-T3", "title": "Docs site", "goal": "Static docs site", "files": ["docs/index.md"], "first": "Set up a static docs site for the project", "parent": null },
+    { "id": "a4", "start": "2026-11-11T15:00:00Z", "end": "2026-11-11T16:00:00Z", "branch": "feature/T1-importer", "folder": "../proj-T1", "title": "Importer: resume", "goal": "Finish the malformed row tests", "files": ["test/importer.test.js"], "first": "Read .carrycontext/handoff.md, then continue from its Next steps. {{resume:a3}}", "parent": "a3" }
+  ]
+}

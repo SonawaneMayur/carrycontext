@@ -1,0 +1,61 @@
+{
+  "threshold": 0.9,
+  "metrics": {
+    "precisionAt1": {
+      "hits": 21,
+      "total": 22
+    },
+    "recallAt3": {
+      "hits": 22,
+      "total": 22
+    },
+    "autoPrecision": {
+      "hits": 5,
+      "total": 5
+    }
+  },
+  "cases": {
+    "parallel-branches": {
+      "precisionAt1": {
+        "hits": 7,
+        "total": 7
+      },
+      "recallAt3": {
+        "hits": 7,
+        "total": 7
+      },
+      "autoPrecision": {
+        "hits": 1,
+        "total": 1
+      }
+    },
+    "solo-main": {
+      "precisionAt1": {
+        "hits": 7,
+        "total": 8
+      },
+      "recallAt3": {
+        "hits": 8,
+        "total": 8
+      },
+      "autoPrecision": {
+        "hits": 1,
+        "total": 1
+      }
+    },
+    "worktrees": {
+      "precisionAt1": {
+        "hits": 7,
+        "total": 7
+      },
+      "recallAt3": {
+        "hits": 7,
+        "total": 7
+      },
+      "autoPrecision": {
+        "hits": 3,
+        "total": 3
+      }
+    }
+  }
+}

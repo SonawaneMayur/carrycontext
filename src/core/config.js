@@ -25,6 +25,12 @@ const { mainFolder } = require('./git');
  * @property {PrNotesConfig} prNotes   "why" section for pull requests (see src/core/prnote.js)
  * @property {AuditConfig} audit   secret audit of assistant logs (see src/security/audit.js)
  * @property {{model: string}} chat   which model the CarryContext chat uses: one of CHAT_MODELS (see src/core/chat/models.js)
+ * @property {LineageConfig} lineage   placing new chats in the lineage (see src/core/placement/)
+ *
+ * @typedef {Object} LineageConfig
+ * @property {'ask' | 'auto' | 'off'} placement   ask where each new chat belongs; link the sure ones without asking; or neither
+ * @property {number} placementAutoThreshold   the score (0.5 to 1) an automatic link needs, without the LLM's opinion
+ * @property {boolean} placementRerank   ask the chat's model for a second opinion on the top 5 (a tie-breaker only)
  *
  * @typedef {Object} StorageConfig
  * @property {number} compressAfterDays   earlier versions older than this are gzip-compressed
@@ -72,10 +78,13 @@ const DEFAULTS = {
   prNotes: { sections: { goal: true, decisions: true, verification: true, nextSteps: true }, maxChars: 6000, notesRef: 'carrycontext' },
   audit: { sources: ['claude', 'codex', 'gemini'], includeStore: true, includeBackups: true, maxFileMB: 256 },
   chat: { model: 'auto' },
+  lineage: { placement: 'ask', placementAutoThreshold: 0.9, placementRerank: false },
 };
 
 /** The models the chat can use; 'auto' takes the first that works (see src/core/chat/models.js). */
 const CHAT_MODELS = ['auto', 'vscode-lm', 'summarizer', 'apple', 'ollama'];
+/** How new chats are placed in the lineage (see src/core/placement/). */
+const PLACEMENT_MODES = ['ask', 'auto', 'off'];
 
 /**
  * Settings that decide where conversation data is sent, how much, and whether secrets are
@@ -88,8 +97,9 @@ const CHAT_MODELS = ['auto', 'vscode-lm', 'summarizer', 'apple', 'ollama'];
 // saved handoffs expire sooner. decisions, audit: a repo mustn't
 // switch off the protections that check its own history or hide findings. mcp: which projects and
 // tools an assistant may read is yours to decide, not the repo's. chat: like the summarizer, it
-// decides where your project's handoffs are sent.
-const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'storage', 'decisions', 'mcp', 'audit', 'chat'];
+// decides where your project's handoffs are sent. lineage: a repo mustn't link your chats without
+// asking, or send their first requests to a model for a second opinion.
+const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'storage', 'decisions', 'mcp', 'audit', 'chat', 'lineage'];
 
 const dataDir = (cwd) => path.join(cwd, '.carrycontext');
 /**
@@ -176,6 +186,12 @@ function normalizeConfig(raw) {
       maxFileMB: clamp(c.audit?.maxFileMB, 1, 4096, DEFAULTS.audit.maxFileMB),
     },
     chat: { model: CHAT_MODELS.includes(c.chat?.model) ? c.chat.model : DEFAULTS.chat.model },
+    lineage: {
+      placement: PLACEMENT_MODES.includes(c.lineage?.placement) ? c.lineage.placement : DEFAULTS.lineage.placement,
+      // Below 0.5 a guess would link on a coin toss.
+      placementAutoThreshold: clamp(c.lineage?.placementAutoThreshold, 0.5, 1, DEFAULTS.lineage.placementAutoThreshold),
+      placementRerank: c.lineage?.placementRerank === true,
+    },
   };
 }
 
@@ -229,4 +245,4 @@ function saveUserConfig(values) {
   }
 }
 
-module.exports = { DEFAULTS, USER_ONLY, CHAT_MODELS, loadConfig, saveConfig, normalizeConfig, ignoredProjectSettings, userConfigPath, dataDir, storeDir };
+module.exports = { DEFAULTS, USER_ONLY, CHAT_MODELS, PLACEMENT_MODES, loadConfig, saveConfig, normalizeConfig, ignoredProjectSettings, userConfigPath, dataDir, storeDir };

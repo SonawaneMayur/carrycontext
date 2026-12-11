@@ -423,19 +423,18 @@ class Model {
   }
 
   /**
-   * Sessions not placed anywhere yet, newest first: no visible continues, forks, merges, part_of,
-   * related or root edge (either way), and no decision of the user's about them (a link they made
-   * or removed), so a session the user unlinked isn't offered again.
+   * Chats not placed anywhere yet, newest first: sessions, and external chats added by hand (T8),
+   * with no visible continues, forks, merges, part_of, related or root edge (either way). A chat
+   * whose only link the user removed (an Undo, a rejected guess) is listed again, so every chat is
+   * either placed or here; whether to *suggest* a placement for it is placement/record.js's
+   * needsPlacement, which never asks about a chat the user decided about.
    * @returns {Node[]}
    */
   unplaced() {
     const out = [];
     for (const n of this.nodes.values()) {
-      if (n.kind !== 'session' || this.tombstoneOf(n.id)) continue;
-      const edges = this.edgesAt(n.id, { includeHidden: true });
-      const placed = edges.some(({ edge }) => PLACING.has(edge.type) && !edge.hidden);
-      const decided = edges.some(({ edge }) => this.edges.get(edge.id)?.user || this.unlinks.get(edge.id)?.user);
-      if (!placed && !decided) out.push(/** @type {Node} */ (this.view(n)));
+      if ((n.kind !== 'session' && n.kind !== 'external') || this.tombstoneOf(n.id)) continue;
+      if (!this.edgesAt(n.id).some(({ edge }) => PLACING.has(edge.type))) out.push(/** @type {Node} */ (this.view(n)));
     }
     return out.sort((a, b) => newest(b).localeCompare(newest(a)));
   }

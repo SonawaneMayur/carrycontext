@@ -97,7 +97,8 @@ check('chat: this VS Code has the chat and language-model APIs; the participant 
   const said = [];
   const stream = { markdown: (t) => said.push(t), progress() {}, anchor() {}, reference() {}, button() {} };
   await made[0].handler({ command: 'place', prompt: '' }, { history: [] }, stream, new vscode.CancellationTokenSource().token);
-  assert.equal(said.join(''), chat.PLACEHOLDERS.place);
+  // T8 replaced the placeholder: the sandbox project has no chats yet, and /place says so.
+  assert.equal(said.join(''), 'No chats in this folder yet.');
   said.length = 0;
   await made[0].handler({ command: 'lineage', prompt: 'not-a-tag' }, { history: [] }, stream, new vscode.CancellationTokenSource().token);
   assert.match(said.join(''), /Give a tag/);
@@ -173,6 +174,15 @@ check('Copy Tag and Copy Session ID put the values on the clipboard', async () =
   await waitFor(async () => (await vscode.env.clipboard.readText()) === 'cc-mzatpq', 'the tag on the clipboard');
   vscode.commands.executeCommand('carrycontext.copySessionId', { provider: 'claude', sessionId: id, tag: 'cc-mzatpq' });
   await waitFor(async () => (await vscode.env.clipboard.readText()) === id, 'the session id on the clipboard');
+});
+
+check('placement: its commands run in the real extension host; a made-up /place button does nothing', async () => {
+  const registered = new Set(await vscode.commands.getCommands(true));
+  for (const id of ['carrycontext.placeChat', 'carrycontext.placeSessions', 'carrycontext.undoPlacement', 'carrycontext.placeChatAs']) assert.ok(registered.has(id), `${id} is not registered`);
+  assert.equal(await vscode.commands.executeCommand('carrycontext.placeChatAs', 'not-a-tag', 'cc-zzzzzz', 'continues'), undefined);
+  assert.equal(await vscode.commands.executeCommand('carrycontext.placeChatAs', 'cc-zzzzzz', 'cc-zzzzzz', 'merges'), undefined);
+  // Nothing placed in this window yet: Undo says so in a notification and changes nothing.
+  await vscode.commands.executeCommand('carrycontext.undoPlacement');
 });
 
 check('Show Storage Use opens the breakdown', async () => {

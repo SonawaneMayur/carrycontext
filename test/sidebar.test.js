@@ -54,9 +54,14 @@ test('branches: the checked-out one first and open, idle ones under "Older branc
 
   const tree = panel(cwd);
   const root = await tree.getChildren();
-  assert.deepEqual(labels(root), ['Latest handoff · main', 'main', 'feature/pay', 'Older branches (1)', 'Usage', 'Recent conversations']);
-  const [, main, pay, older, usage] = root;
+  assert.deepEqual(labels(root), ['Latest handoff · main', 'main', 'feature/pay', 'Older branches (1)', 'Unplaced chats (4)', 'Usage', 'Recent conversations']);
+  const [, main, pay, older, unplaced, usage] = root;
   assert.deepEqual([main.collapsibleState, main.description], [State.Expanded, 'current · 1 session']);
+  // Chats nothing places in the lineage yet, each opening the placement picker.
+  assert.equal(unplaced.contextValue, 'unplacedGroup');
+  const loose = await tree.getChildren(unplaced);
+  assert.equal(loose.length, 4);
+  for (const row of loose) assert.deepEqual([row.contextValue, row.command.command, row.command.arguments], ['unplacedChat', 'carrycontext.placeSessions', [row.placeTag]]);
   assert.equal(pay.collapsibleState, State.Collapsed);
   assert.match(pay.description, /^2 sessions · just now$/);
   assert.equal((await tree.resolveTreeItem(pay)).tooltip, 'feature/pay\n2 sessions, last handoff just now\nUsage: 2.0k tokens · $0.04 at API prices · <1m active');
@@ -80,7 +85,7 @@ test('branches: the checked-out one first and open, idle ones under "Older branc
   assert.equal(await tree.findHandoff('/nowhere/x.md'), undefined);
   assert.equal(await panel(cwd, { currentOnly: true }).findHandoff(importer.session.file), undefined, 'hidden by the branch filter');
 
-  assert.deepEqual(labels(await panel(cwd, { currentOnly: true }).getChildren()), ['Latest handoff · main', 'main', 'Usage', 'Recent conversations']);
+  assert.deepEqual(labels(await panel(cwd, { currentOnly: true }).getChildren()), ['Latest handoff · main', 'main', 'Unplaced chats (4)', 'Usage', 'Recent conversations'], 'unplaced chats of every branch');
   git(cwd, 'checkout', '-q', '-b', 'feature/empty');
   assert.deepEqual(labels(await panel(cwd, { currentOnly: true }).getChildren()).slice(1, 2), ['No saved handoffs on feature/empty yet']);
 });
@@ -92,7 +97,7 @@ test('one row per session opens its latest handoff; earlier versions are inside;
 
   const tree = panel(cwd);
   const root = await tree.getChildren();
-  assert.deepEqual(labels(root), ['Latest handoff', 'Saved handoffs', 'Usage', 'Recent conversations']);
+  assert.deepEqual(labels(root), ['Latest handoff', 'Saved handoffs', 'Unplaced chats (1)', 'Usage', 'Recent conversations']);
   const [session] = await tree.getChildren(root[1]);
   assert.equal(session.label, 'Payments');
   assert.equal(session.description, 'Add tests for checkout · just now');
@@ -236,7 +241,7 @@ test('an archived branch is still listed under "Older branches"; its handoffs op
 
   const tree = panel(cwd);
   const root = await tree.getChildren();
-  assert.deepEqual(labels(root).filter((l) => l !== 'Usage' && l !== 'Recent conversations'), ['Latest handoff · main', 'main', 'Older branches (1)']);
+  assert.deepEqual(labels(root).filter((l) => l !== 'Usage' && l !== 'Recent conversations' && !l.startsWith('Unplaced chats')), ['Latest handoff · main', 'main', 'Older branches (1)']);
   const older = root.find((r) => /^Older branches/.test(r.label));
   const [branch] = await tree.getChildren(older);
   assert.equal(branch.label, 'spike/import');

@@ -27,6 +27,7 @@
  * @property {string[]} [required]
  * @property {boolean} [crossProject]   accepts `project` (only offered when other projects are allowed)
  * @property {boolean} [defaultEnabled] on unless the user switches it off (default true)
+ * @property {boolean} [writes]      records something in the project's lineage graph (in .carrycontext, never a project file)
  * @property {(ctx: ToolContext, args: Record<string, any>) => string | Promise<string>} run
  */
 
@@ -68,8 +69,9 @@ function describe(tool, crossProject) {
     title: tool.title,
     description: tool.description,
     inputSchema: { type: 'object', properties, required: tool.required || [], additionalProperties: false },
-    // Every CarryContext tool only reads local files.
-    annotations: { title: tool.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    // Every CarryContext tool reads local files only; a few also record a link in the lineage graph.
+    // None deletes anything (a link is undone with another record), and repeating a call adds nothing.
+    annotations: { title: tool.title, readOnlyHint: !tool.writes, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   };
 }
 

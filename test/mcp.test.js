@@ -24,7 +24,9 @@ const { openGraph } = require('../src/core/graph/store');
 test.after(() => env.cleanup());
 
 const CLI = path.join(__dirname, '..', 'bin', 'carrycontext.js');
-const BUILT_IN = ['get_handoff', 'list_handoffs', 'search_handoffs', 'search_decisions', 'get_lineage', 'list_projects'];
+const BUILT_IN = ['get_handoff', 'list_handoffs', 'search_handoffs', 'search_decisions', 'get_lineage', 'suggest_placement', 'link_session', 'list_projects'];
+/** Tools that record a link in the lineage graph (never a project file). */
+const WRITES = ['suggest_placement', 'link_session'];
 const config = (mcp = {}) => normalizeConfig({ ...DEFAULTS, mcp: { ...DEFAULTS.mcp, ...mcp } });
 const noKey = async () => undefined;
 
@@ -81,14 +83,14 @@ test('JSON-RPC: errors for unknown methods and bad requests; notifications and s
   assert.equal(await dispatch({ boom: () => { throw new Error('x'); } }, { jsonrpc: '2.0', method: 'boom' }), null);
 });
 
-test('tools/list: every built-in tool, read-only, with closed input schemas', async () => {
+test('tools/list: every built-in tool, read-only but the two that record lineage links, with closed input schemas', async () => {
   const { rpc } = server(env.project());
   const { tools } = (await rpc('tools/list')).result;
   assert.deepEqual(tools.map((t) => t.name), BUILT_IN);
   for (const t of tools) {
     assert.equal(t.inputSchema.type, 'object');
     assert.equal(t.inputSchema.additionalProperties, false);
-    assert.deepEqual(t.annotations, { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.deepEqual(t.annotations, { title: t.title, readOnlyHint: !WRITES.includes(t.name), destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.ok(!('project' in t.inputSchema.properties), 'no project argument unless other projects are allowed');
   }
   assert.deepEqual(tools.find((t) => t.name === 'search_handoffs').inputSchema.required, ['query']);
@@ -98,7 +100,7 @@ test('each tool can be switched off, and the whole server too; settings apply on
   let cfg = config();
   const s = server(await projectWithHandoff('switches'), () => cfg);
   cfg = config({ tools: { search_handoffs: false, get_handoff: false } });
-  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['list_handoffs', 'search_decisions', 'get_lineage', 'list_projects']);
+  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['list_handoffs', 'search_decisions', 'get_lineage', 'suggest_placement', 'link_session', 'list_projects']);
   const off = await s.call('get_handoff', {});
   assert.equal(off.isError, true);
   assert.match(off.content[0].text, /turned off .*carrycontext\.mcp\.tools\.get_handoff is false/);

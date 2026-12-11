@@ -64,6 +64,7 @@
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" --test-coverage-lines=90 --test-coverage-functions=85 --test-coverage-branches=75 \"test/**/*.test.js\"",
     "test:vscode": "node test/vscode/run.js",
     "eval": "node evals/run.js",
+    "eval:placement": "node evals/placement/run.js",
     "check": "node scripts/check.js",
     "package": "npx --yes @vscode/vsce@3 package"
   },
@@ -183,6 +184,23 @@
         "icon": "$(git-branch)"
       },
       {
+        "command": "carrycontext.placeChat",
+        "title": "Place a Chat…",
+        "category": "CarryContext",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "carrycontext.placeSessions",
+        "title": "Place Unplaced Chats…",
+        "category": "CarryContext",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "carrycontext.undoPlacement",
+        "title": "Undo Placement",
+        "category": "CarryContext"
+      },
+      {
         "command": "carrycontext.exportUsage",
         "title": "Export Usage as CSV…",
         "category": "CarryContext"
@@ -269,7 +287,7 @@
           },
           {
             "name": "place",
-            "description": "Suggest where a new chat belongs (coming in T8)"
+            "description": "Suggest where a chat belongs in the lineage: /place, or /place cc-xxxxxx"
           }
         ]
       }
@@ -332,6 +350,36 @@
             "Only Ollama on localhost: nothing leaves your machine"
           ],
           "markdownDescription": "Which model answers in the CarryContext chat (`@carrycontext` in the Chat view, and **Ask AI** in the Search panel). Every answer says which model wrote it. The chat sends excerpts of your handoffs, with secrets redacted, to that model. User settings only: a workspace or repo cannot change it."
+        },
+        "carrycontext.lineage.placement": {
+          "type": "string",
+          "scope": "machine",
+          "default": "ask",
+          "enum": [
+            "ask",
+            "auto",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Suggest where each new chat belongs, in one notification you can ignore",
+            "Link a new chat without asking when the suggestion's score reaches carrycontext.lineage.placementAutoThreshold; ask about the rest",
+            "Never suggest; chats can still be placed from Unplaced chats in the sidebar"
+          ],
+          "markdownDescription": "Placing new chats in the lineage: what they continue, or the task they are part of. A tag in a chat's first message (a resume prompt or a pasted handoff) always links it. User settings only: a workspace or repo cannot change it."
+        },
+        "carrycontext.lineage.placementAutoThreshold": {
+          "type": "number",
+          "scope": "machine",
+          "default": 0.9,
+          "minimum": 0.5,
+          "maximum": 1,
+          "markdownDescription": "The score (0.5 to 1) a suggestion needs to be linked without asking when `carrycontext.lineage.placement` is `auto`. The model's second opinion never counts toward it. Guesses below it are asked about. User settings only."
+        },
+        "carrycontext.lineage.placementRerank": {
+          "type": "boolean",
+          "scope": "machine",
+          "default": false,
+          "markdownDescription": "Ask the CarryContext chat's model (`carrycontext.chat.model`) for a second opinion on the top 5 suggestions. It only breaks ties and never causes an automatic link. Sends the chat's first request and the candidates' titles, with secrets redacted, to that model. User settings only."
         },
         "carrycontext.sources": {
           "type": "array",
@@ -511,6 +559,16 @@
               "default": true,
               "description": "Which chat continued, split from or merged into which, and its task and plan."
             },
+            "suggest_placement": {
+              "type": "boolean",
+              "default": true,
+              "description": "Where a new chat belongs in the lineage, with reasons."
+            },
+            "link_session": {
+              "type": "boolean",
+              "default": true,
+              "description": "Record where a chat belongs, after the user agreed (writes to the lineage graph only)."
+            },
             "list_projects": {
               "type": "boolean",
               "default": true,
@@ -526,6 +584,8 @@
             "search_handoffs": true,
             "search_decisions": true,
             "get_lineage": true,
+            "suggest_placement": true,
+            "link_session": true,
             "list_projects": true
           }
         },
@@ -716,9 +776,24 @@
           "command": "carrycontext.showLineage",
           "when": "view == carrycontext.handoffs",
           "group": "lineage@1"
+        },
+        {
+          "command": "carrycontext.placeSessions",
+          "when": "view == carrycontext.handoffs",
+          "group": "lineage@2"
+        },
+        {
+          "command": "carrycontext.placeChat",
+          "when": "view == carrycontext.handoffs",
+          "group": "lineage@3"
         }
       ],
       "view/item/context": [
+        {
+          "command": "carrycontext.placeSessions",
+          "when": "view == carrycontext.handoffs && viewItem == unplacedGroup",
+          "group": "inline"
+        },
         {
           "command": "carrycontext.compactThisSession",
           "when": "view == carrycontext.handoffs && viewItem =~ /^session\\b/",

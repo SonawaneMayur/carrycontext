@@ -14,6 +14,7 @@ const { truncate } = require('../core/util');
 const { ERR, RpcError, negotiateVersion } = require('./protocol');
 const { listTools, getTool, isEnabled, describe, checkArgs, ToolError } = require('./tools');
 const { resolveProjects, pickProject } = require('./projects');
+const { PLACEMENT_LINE, placementAsked } = require('../core/placement/record');
 
 const INSTRUCTIONS = `CarryContext keeps handoffs and decisions from earlier AI sessions on this project, written by any assistant (Claude, Codex, Gemini, ...).
 When resuming work, call get_handoff first, then continue from its "Next steps". Before changing an approach, call search_decisions to see what was decided and why.
@@ -38,7 +39,7 @@ function createServer({ cwd, version, getConfig = () => loadConfig(cwd) }) {
       protocolVersion: negotiateVersion(params.protocolVersion),
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: 'carrycontext', title: 'CarryContext', version },
-      instructions: INSTRUCTIONS,
+      instructions: placementAsked(state().config) ? `${INSTRUCTIONS}\n${PLACEMENT_LINE}` : INSTRUCTIONS,
     }),
 
     ping: () => ({}),

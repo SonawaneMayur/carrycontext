@@ -95,6 +95,11 @@ function activate(context) {
         maxFileMB: user('audit.maxFileMB', 256),
       },
       chat: { model: user('chat.model', 'auto') },
+      lineage: {
+        placement: user('lineage.placement', 'ask'),
+        placementAutoThreshold: user('lineage.placementAutoThreshold', 0.9),
+        placementRerank: user('lineage.placementRerank', false),
+      },
     });
   };
 
@@ -121,6 +126,9 @@ function activate(context) {
       'audit.includeBackups',
       'audit.maxFileMB',
       'chat.model',
+      'lineage.placement',
+      'lineage.placementAutoThreshold',
+      'lineage.placementRerank',
     ].filter((key) => {
       const v = c.inspect(key);
       return v && (v.workspaceValue !== undefined || v.workspaceFolderValue !== undefined);
@@ -164,6 +172,7 @@ function activate(context) {
   // The CarryContext chat: @carrycontext in the Chat view, and VS Code's models for the panel's Ask AI.
   require('./features/chat').register(context, { cwd, config, getApiKey, index: () => searchView.index(), searchView, log: (line) => output.appendLine(line) });
   require('./features/lineage').register({ context, cwd, output }); // CarryContext: Show Lineage
+  require('./features/placement').register(context, { cwd, config, getApiKey, log: (line) => output.appendLine(line), refresh: () => tree.refresh() }); // placing new chats
   // The panel's filter button: the context key picks which of its two icons is shown.
   const showCurrentOnly = async (on) => {
     await context.workspaceState.update('currentBranchOnly', on);

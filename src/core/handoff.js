@@ -41,6 +41,7 @@ const { getLlm } = require('../llm');
 const { openGraph } = require('./graph/store');
 const { headerTag, topicTags, formatTopics, projectPath } = require('./graph/tags');
 const { recordSessions, recordHandoff, lineageOf, renderLineage, resumeLine } = require('./graph/lineage');
+const { PLACEMENT_LINE, placementAsked } = require('./placement/record');
 
 const RENDER_ORDER = ['Goal', 'Background', 'Current state', 'Other recent sessions', 'Lineage', 'Verification', 'Recent requests', 'Key decisions', 'Files & code', 'Repository state', 'Commands run', 'Open tasks', 'Next steps', 'Side questions', 'Gotchas'];
 const SIDE_QUESTIONS_KEPT = 5;
@@ -826,7 +827,8 @@ function syncTargets(cwd, config, doc = readText(paths(cwd).handoff)) {
       // the copies, and only then holds the whole handoff inline (Copilot). A file you or your team
       // keep (in git, or with your own text) gets a pointer, so no conversation text lands in a commit.
       const own = !isTracked(cwd, instructions) && !hasOtherText(readText(instructions));
-      upsertManagedBlock(instructions, target.inline && own ? doc : pointerBlock(rel(cwd, file)));
+      const placement = placementAsked(config) ? `\n\n${PLACEMENT_LINE}` : '';
+      upsertManagedBlock(instructions, `${target.inline && own ? doc : pointerBlock(rel(cwd, file))}${placement}`);
       (own ? hidden : shown).push(instructions);
     }
   }
