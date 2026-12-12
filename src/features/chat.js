@@ -19,7 +19,9 @@ const PARTICIPANT_ID = 'carrycontext.chat';
 const RESUME_COMMAND = 'carrycontext.resumeSession';
 const JUSTIFICATION = "CarryContext answers your question from this project's saved handoffs, decisions and lineage.";
 const PLACEHOLDERS = {
-  plan: 'Planning tasks from the chat (`/plan`) is coming in T5.',
+  // Shown only while the task feature (src/features/tasks.js) hasn't registered its handlers.
+  plan: 'Planning tasks from the chat (`/plan`) isn\'t available in this window. Use "CarryContext: Plan Tasks…" from the Command Palette.',
+  collect: 'Collecting task results from the chat (`/collect`) isn\'t available in this window. Use "CarryContext: Collect Task Results" from the Command Palette.',
   place: 'Placing new chats in the lineage (`/place`) is coming in T8.',
 };
 const COMMAND_NAME = /^[a-z][a-z0-9-]{0,31}$/;

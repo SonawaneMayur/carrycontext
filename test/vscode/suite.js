@@ -197,6 +197,21 @@ check('a compressed handoff opens as a read-only document with its text', async 
   fs.rmSync(file, { force: true });
 });
 
+check('Collect Task Results writes report.md and starts no terminal; nothing runs until Run checks', async () => {
+  const dir = path.join(project, '.carrycontext', 'tasks', 'lineage-2026-12');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures', 'tasks', 'lineage-2026-12'), dir, { recursive: true });
+  const terminals = vscode.window.terminals.length;
+  // The notification after collecting waits for a click; the report is written before it.
+  vscode.commands.executeCommand('carrycontext.collectTaskResults', 'lineage-2026-12');
+  await waitFor(() => fs.existsSync(path.join(dir, 'report.md')), 'report.md');
+  assert.match(fs.readFileSync(path.join(dir, 'report.md'), 'utf8'), /^<!-- carrycontext:task-report v1 -->\n# Report: Lineage, resume, chat and task handoffs/);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(vscode.window.terminals.length, terminals, 'no terminal was created');
+  const chat = vscode.extensions.getExtension(EXTENSION_ID).packageJSON.contributes.chatParticipants[0].commands.map((c) => c.name);
+  assert.ok(chat.includes('plan') && chat.includes('collect'));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 async function run() {
   let failed = 0;
   for (const { name, fn } of checks) {

@@ -4,6 +4,7 @@ const os = require('os');
 const path = require('path');
 const { readJson, writeFile } = require('./util');
 const { mainFolder } = require('./git');
+const { DEFAULT_TIERS, normalizeTiers } = require('./advisor');
 
 /**
  * @typedef {Object} Config
@@ -25,6 +26,8 @@ const { mainFolder } = require('./git');
  * @property {PrNotesConfig} prNotes   "why" section for pull requests (see src/core/prnote.js)
  * @property {AuditConfig} audit   secret audit of assistant logs (see src/security/audit.js)
  * @property {{model: string}} chat   which model the CarryContext chat uses: one of CHAT_MODELS (see src/core/chat/models.js)
+ * @property {{tiers: import('./advisor').TierMap}} advisor   model and effort per task tier and provider (see src/core/advisor.js)
+ * @property {{passModel: boolean, checkCommands: string[]}} tasks   Start Task's --model/--effort, and what Run checks runs (see src/core/tasks/)
  *
  * @typedef {Object} StorageConfig
  * @property {number} compressAfterDays   earlier versions older than this are gzip-compressed
@@ -72,6 +75,8 @@ const DEFAULTS = {
   prNotes: { sections: { goal: true, decisions: true, verification: true, nextSteps: true }, maxChars: 6000, notesRef: 'carrycontext' },
   audit: { sources: ['claude', 'codex', 'gemini'], includeStore: true, includeBackups: true, maxFileMB: 256 },
   chat: { model: 'auto' },
+  advisor: { tiers: DEFAULT_TIERS },
+  tasks: { passModel: false, checkCommands: [] },
 };
 
 /** The models the chat can use; 'auto' takes the first that works (see src/core/chat/models.js). */
@@ -88,8 +93,9 @@ const CHAT_MODELS = ['auto', 'vscode-lm', 'summarizer', 'apple', 'ollama'];
 // saved handoffs expire sooner. decisions, audit: a repo mustn't
 // switch off the protections that check its own history or hide findings. mcp: which projects and
 // tools an assistant may read is yours to decide, not the repo's. chat: like the summarizer, it
-// decides where your project's handoffs are sent.
-const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'storage', 'decisions', 'mcp', 'audit', 'chat'];
+// decides where your project's handoffs are sent. advisor, tasks: model names and commands that end up
+// in a terminal (Start Task, Run checks); a cloned repo mustn't choose what runs there.
+const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'storage', 'decisions', 'mcp', 'audit', 'chat', 'advisor', 'tasks'];
 
 const dataDir = (cwd) => path.join(cwd, '.carrycontext');
 /**
@@ -176,6 +182,12 @@ function normalizeConfig(raw) {
       maxFileMB: clamp(c.audit?.maxFileMB, 1, 4096, DEFAULTS.audit.maxFileMB),
     },
     chat: { model: CHAT_MODELS.includes(c.chat?.model) ? c.chat.model : DEFAULTS.chat.model },
+    advisor: { tiers: normalizeTiers(c.advisor?.tiers) },
+    tasks: {
+      passModel: c.tasks?.passModel === true,
+      // One command per line of the terminal: no line breaks, at most 20.
+      checkCommands: strings(c.tasks?.checkCommands, []).map((s) => s.trim()).filter((s) => s && !/[\r\n]/.test(s)).slice(0, 20),
+    },
   };
 }
 

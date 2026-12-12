@@ -13,11 +13,17 @@
  * @property {import('../core/config').Config} config
  *
  * @typedef {Object} PropertySchema
- * @property {'string' | 'integer' | 'boolean'} type
+ * @property {'string' | 'integer' | 'boolean' | 'array' | 'object'} type
  * @property {string} description
  * @property {number} [maxLength]
  * @property {number} [minimum]
  * @property {number} [maximum]
+ * @property {readonly string[]} [enum]
+ * @property {any} [items]        for 'array': the items' schema (src/core/schema.js)
+ * @property {number} [minItems]
+ * @property {number} [maxItems]
+ * @property {Record<string, any>} [properties]   for 'object'
+ * @property {string[]} [required]
  *
  * @typedef {Object} Tool
  * @property {string} name           snake_case, also the key of its on/off setting
@@ -27,6 +33,7 @@
  * @property {string[]} [required]
  * @property {boolean} [crossProject]   accepts `project` (only offered when other projects are allowed)
  * @property {boolean} [defaultEnabled] on unless the user switches it off (default true)
+ * @property {boolean} [writes]       it writes files in CarryContext's store (never project files); tools only read otherwise
  * @property {(ctx: ToolContext, args: Record<string, any>) => string | Promise<string>} run
  */
 
@@ -35,6 +42,7 @@ class ToolError extends Error {}
 
 /** @type {Map<string, Tool>} */
 const tools = new Map();
+const { check } = require('../core/schema');
 
 /** @param {Tool} tool */
 function registerTool(tool) {
@@ -68,8 +76,8 @@ function describe(tool, crossProject) {
     title: tool.title,
     description: tool.description,
     inputSchema: { type: 'object', properties, required: tool.required || [], additionalProperties: false },
-    // Every CarryContext tool only reads local files.
-    annotations: { title: tool.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    // CarryContext tools read local files; the few that write only add to CarryContext's own store.
+    annotations: { title: tool.title, readOnlyHint: !tool.writes, destructiveHint: false, idempotentHint: !tool.writes, openWorldHint: false },
   };
 }
 
@@ -98,6 +106,11 @@ function checkArgs(tool, args, crossProject) {
     if (p.maxLength !== undefined && typeof value === 'string' && value.length > p.maxLength) throw new ToolError(`"${key}" is longer than ${p.maxLength} characters.`);
     if (p.minimum !== undefined && value < p.minimum) throw new ToolError(`"${key}" must be at least ${p.minimum}.`);
     if (p.maximum !== undefined && value > p.maximum) throw new ToolError(`"${key}" must be at most ${p.maximum}.`);
+    if (p.enum && !p.enum.includes(value)) throw new ToolError(`"${key}" must be one of ${p.enum.join(', ')}.`);
+    if (p.type === 'array' || p.type === 'object') {
+      const problems = check(/** @type {any} */ (p), value, `"${key}"`);
+      if (problems.length) throw new ToolError(problems.join(' '));
+    }
   }
   return args;
 }

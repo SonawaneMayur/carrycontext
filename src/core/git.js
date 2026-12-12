@@ -334,4 +334,4 @@ function repoState(cwd, view = gitView(cwd)) {
   return `_Read from git when this handoff was written. Check it again before relying on it._\n\n${lines.join('\n')}`;
 }
 
-module.exports = { gitDir, headFile, currentBranch, branchAt, contains, finishedBranches, isTracked, localBranches, mainFolder, defaultBase, validBranchName, branchExists, fetchBase, addWorktree, storyId, isDate, branchSlug, gitAvailable, gitView, repoState, excludeLocally, includeLocally };
+module.exports = { git, gitDir, headFile, currentBranch, branchAt, contains, finishedBranches, isTracked, localBranches, mainFolder, defaultBase, validBranchName, branchExists, fetchBase, addWorktree, storyId, isDate, branchSlug, gitAvailable, gitView, repoState, excludeLocally, includeLocally };
