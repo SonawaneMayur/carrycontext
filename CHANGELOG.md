@@ -34,6 +34,7 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 - **Update every window of a project together.** The graph format changed (one handoff node per session, a rotated log). An older CarryContext (0.12.x installed in another window, or a hook or MCP server started from it) reading the graph sees only its live log.
 - If a process crashes while it holds `graph/graph.jsonl.lock`, the next write waits up to 30 seconds.
+- **A removed folder stays removed.** A window left open on a task folder that was removed after merging no longer writes handoff copies into it (which created the folder again).
 - **The first chat after upgrading may not be linked.** Handoffs written by 0.12 have no **Tag** line, so a chat that starts from one has nothing to continue from. Handoffs written from now on have one; to link that chat, use **Continue It** in its placement suggestion.
 - `engines.vscode` stays `^1.85.0`. The Chat view and language-model API need VS Code 1.91; each is checked at run time, and without them the panel chat still answers.
 

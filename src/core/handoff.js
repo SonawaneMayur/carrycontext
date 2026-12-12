@@ -256,6 +256,9 @@ function removeVersionsSince(cwd, branch, keep, since) {
  * @param {(provider: string) => Promise<string | undefined>} opts.getApiKey
  */
 async function updateHandoff({ cwd, sessions, trigger, config, getApiKey }) {
+  // A folder removed while a window or hook still points at it (a task folder after merging):
+  // writing would create it again, full of handoff copies.
+  if (!fs.existsSync(cwd)) throw new Error(`${cwd} no longer exists, so no handoff is written there.`);
   if (!sessions.length) throw new Error('No sessions found for this workspace.');
   const messages = [];
   const sources = [];

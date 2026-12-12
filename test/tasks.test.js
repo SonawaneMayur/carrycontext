@@ -599,12 +599,26 @@ test('Run checks runs the configured commands, else the check, test and test:cov
 // ---------------------------------------------------------------------------------------------
 // Starting a task
 
+test('two plans each have a T1: their task folders differ, so the second one starts too', { skip: !hasGit }, () => {
+  const cwd = project();
+  const first = planIn(cwd);
+  const pdf = proposal({ title: 'PDF export', goal: 'Export reports as PDF.' });
+  pdf.tasks = pdf.tasks.map((t) => ({ ...t, title: t.title.replace('Export', 'PDF') })); // its own branches
+  const second = planIn(cwd, pdf);
+  assert.notEqual(first.plan.id, second.plan.id);
+  const a = startTask(cwd, config, first.plan.tasks[0].tag, { fetch: false, now: DATE });
+  const b = startTask(cwd, config, second.plan.tasks[0].tag, { fetch: false, now: DATE });
+  assert.notEqual(a.story.folder, b.story.folder);
+  assert.ok(fs.existsSync(a.story.folder) && fs.existsSync(b.story.folder));
+  assert.ok(path.basename(b.story.folder).endsWith(`-T1-${second.plan.id}`));
+});
+
 test('Start Task: a ready task gets its folder, a handoff seeded with its brief and the store paths, and in-progress', { skip: !hasGit }, () => {
   const cwd = project();
   const entry = planIn(cwd);
   assert.throws(() => taskStory(cwd, config, 'T2'), /T2 is blocked: T1 must be accepted first\./);
   const res = startTask(cwd, config, 'T1', { fetch: false, now: DATE });
-  const folder = path.join(path.dirname(cwd), `${path.basename(cwd)}-T1`);
+  const folder = path.join(path.dirname(cwd), `${path.basename(cwd)}-T1-${entry.plan.id}`);
   assert.equal(res.story.folder, folder);
   assert.equal(res.story.branch, 'feature/T1-export-format');
   assert.ok(fs.existsSync(path.join(folder, 'README.md')));
@@ -853,7 +867,7 @@ test('Start Task…, Accept Task and Remove Task Folder… ask first, then act; 
 
   f = feature(cwd, { warn: ['Remove'], info: [undefined] });
   await f.run('carrycontext.removeTaskFolder', 'T1');
-  assert.match(f.calls.info.at(-1), /removed .*-T1\./);
+  assert.match(f.calls.info.at(-1), /removed .*-T1-csv-export-2026-12\./);
   assert.ok(!fs.existsSync(`${cwd}-T1`));
 
   f = feature(cwd, { pick: [undefined] });

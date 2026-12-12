@@ -469,6 +469,16 @@ const header = (doc) => doc.split('\n## ')[0];
 const codexSession = (cwd, file, id) => ({ adapter: getProvider('codex'), ref: { provider: 'codex', id, path: file, updatedAt: Date.now() } });
 const save = (cwd, session) => h.updateHandoff({ cwd, sessions: [session], trigger: 't', config: config(), getApiKey: noKey });
 
+test('a removed folder gets no handoff: updating refuses rather than creating it again', async () => {
+  const cwd = env.project();
+  const id = '5e8d069a-4e6f-43a1-89c1-f95a4babd329';
+  writeClaude(cwd, id, standardConversation(cwd), { title: 'Payments page' });
+  const session = { adapter: getProvider('claude'), ref: (await getProvider('claude').listSessions(cwd))[0] };
+  fs.rmSync(cwd, { recursive: true, force: true });
+  await assert.rejects(() => save(cwd, session), /no longer exists, so no handoff is written there/);
+  assert.equal(fs.existsSync(cwd), false, 'the folder is not created again');
+});
+
 test('a handoff names its session: Tag, full Session IDs and Topics; Sources and the catalog key stay as they were', async () => {
   const cwd = env.project();
   const id = '5e8d069a-4e6f-43a1-89c1-f95a4babd329';

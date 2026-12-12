@@ -281,6 +281,8 @@ function activate(context) {
   // Auto-update: save each conversation with unsaved work once it has been idle long enough.
   async function poll() {
     const dir = cwd();
+    // The window's folder was removed (a task folder after merging): writing anything would recreate it.
+    if (dir && !fs.existsSync(dir)) return;
     if (dir) dailyBackup(dir);
     const c = config();
     if (!dir || busy || !c.autoUpdate.enabled) return;

@@ -119,6 +119,8 @@ function taskStory(cwd, config, ref) {
   if (task.status !== 'ready') throw new TaskError(`${task.id} is ${task.status}, so it can't be started again. Only a ready task starts.`);
   const base = entry.plan.base || defaultBase(cwd) || 'main';
   const story = storyPlan(cwd, config, { id: task.id, title: task.title, base, branch: task.branch });
+  // The folder also names the plan: every plan has a T1, and one plan's T1 must not take another's folder.
+  story.folder = `${story.folder}-${String(entry.plan.id).replace(/[^\w.-]/g, '-')}`;
   return { entry, task, story };
 }
 
