@@ -159,13 +159,32 @@ function covers(claim, file) {
   return new RegExp(`^${re}${claim.endsWith('/') ? '.*' : '$'}`).test(file); // a pattern ending in "/" is a folder
 }
 
-const STOP = new Set(['that', 'this', 'with', 'from', 'have', 'will', 'been', 'were', 'than', 'then', 'them', 'they', 'their', 'there', 'which', 'when', 'what', 'into', 'counts', 'count', 'criterion']);
-const significant = (t) => new Set((t.toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter((w) => !STOP.has(w)));
+/** Text compared without case, markdown emphasis, code marks or extra spaces. */
+const squash = (t) => String(t).toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+/** The shortest `criterion` a decision may name: shorter text would match criteria by chance. */
+const MIN_CRITERION = 12;
 
-/** How many significant words (4 letters or more) two texts share. */
-function sharedWords(a, b) {
-  const other = significant(b);
-  return [...significant(a)].filter((w) => other.has(w)).length;
+/**
+ * The decisions plan.json records for a task. A string is a note: the report shows it, and it
+ * excuses nothing. `{ criterion, note }` is a decision about one acceptance criterion: an unmet
+ * criterion whose text contains `criterion` counts as met by the user's decision.
+ * @param {{decisions?: unknown}} task
+ */
+function decisionsOf(task) {
+  const list = Array.isArray(task.decisions) ? task.decisions : [];
+  /** @type {string[]} */
+  const notes = [];
+  /** @type {string[]} */
+  const criteria = [];
+  for (const d of list) {
+    if (typeof d === 'string') notes.push(d);
+    else if (d && typeof d === 'object') {
+      const { criterion, note } = /** @type {{criterion?: unknown, note?: unknown}} */ (d);
+      if (typeof note === 'string') notes.push(note);
+      if (typeof criterion === 'string' && squash(criterion).length >= MIN_CRITERION) criteria.push(squash(criterion));
+    }
+  }
+  return { notes, decidedFor: (/** @type {string} */ text) => criteria.some((c) => squash(text).includes(c)) };
 }
 
 /** How many acceptance criteria a brief lists. */
@@ -258,12 +277,11 @@ function checkTask(cwd, entry, task, { base }) {
   const wanted = briefCriteria(readText(path.join(entry.dir, task.folder, 'brief.md')));
   if (!result.acceptance.length) checks.push({ name: 'acceptance', mark: FAIL, text: 'no acceptance criteria listed' });
   else if (unmet.length) {
-    const decided = Array.isArray(task.decisions) ? task.decisions.filter((d) => typeof d === 'string').map((d) => `plan.json records a decision: ${clip(d, 300)}`) : [];
-    // A criterion that wasn't met counts as met when a decision recorded in plan.json is about it
-    // (they share at least two significant words); a decision about something else doesn't.
-    const decisions = Array.isArray(task.decisions) ? task.decisions.filter((d) => typeof d === 'string') : [];
-    const aboutIt = (a) => decisions.some((d) => sharedWords(d, a.text) >= 2);
-    if (unmet.every(aboutIt) && !(wanted && result.acceptance.length < wanted)) {
+    // A criterion that wasn't met counts as met only when plan.json records a decision that names
+    // it ({ criterion, note }); a note that merely sounds related excuses nothing.
+    const { notes, decidedFor } = decisionsOf(task);
+    const decided = notes.map((d) => `plan.json records a decision: ${clip(d, 300)}`);
+    if (unmet.every((a) => decidedFor(a.text)) && !(wanted && result.acceptance.length < wanted)) {
       const total = result.acceptance.length;
       checks.push({ name: 'acceptance', mark: OK, text: `${total - unmet.length} of ${total} met, ${unmet.length} by a decision of the user`, details: [...unmet.map((a) => clip(a.text.split('\n')[0])), ...decided] });
     } else checks.push({ name: 'acceptance', mark: FAIL, text: `${plural(unmet.length, 'criterion', 'criteria')} not met`, details: [...unmet.map((a) => clip(a.text.split('\n')[0])), ...decided] });
@@ -404,4 +422,4 @@ function checkCommands(folder, configured = []) {
 /** The plans worth collecting first: active ones, newest first. */
 const activePlans = (cwd) => listPlans(cwd).filter((e) => e.plan.status !== 'done' && e.plan.status !== 'superseded').sort((a, b) => String(b.plan.created).localeCompare(String(a.plan.created)));
 
-module.exports = { OK, WARN, FAIL, NONE, covers, collect, checkTask, renderReport, writeReport, summaryLine, checkCommands, evidenceOf, findTest, fitsTemplate, claimedFiles, activePlans, taskFolder, TaskError };
+module.exports = { OK, WARN, FAIL, NONE, covers, decisionsOf, collect, checkTask, renderReport, writeReport, summaryLine, checkCommands, evidenceOf, findTest, fitsTemplate, claimedFiles, activePlans, taskFolder, TaskError };

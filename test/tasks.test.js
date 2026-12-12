@@ -32,7 +32,7 @@ const { extractJson, findCycles, planProblems, validatePlan, proposePlan, prepar
 const { outline, headerFields, sections, README_FIELDS, BRIEF_FIELDS, RESULT_FIELDS, waves } = require('../src/core/tasks/render');
 const store = require('../src/core/tasks/store');
 const { reportResult, parseResult, adoptResults, RESULT_SCHEMA } = require('../src/core/tasks/results');
-const { covers, collect, writeReport, renderReport, summaryLine, checkCommands, evidenceOf, fitsTemplate, OK, WARN, FAIL, NONE } = require('../src/core/tasks/collect');
+const { covers, decisionsOf, collect, writeReport, renderReport, summaryLine, checkCommands, evidenceOf, fitsTemplate, OK, WARN, FAIL, NONE } = require('../src/core/tasks/collect');
 const { findStrays, moveStray, removeTaskFolder, taskFolder } = require('../src/core/tasks/strays');
 const { claudeFlags, claudeCommand, startTask, takeStartCommand, taskStory } = require('../src/core/tasks/start');
 const { openGraph } = require('../src/core/graph/store');
@@ -901,10 +901,27 @@ test('a criterion the user decided in plan.json counts as met, and the report sa
   const acceptance = () => collect(cwd, entry.plan.id).tasks[0].checks.find((x) => x.name === 'acceptance');
   assert.equal(acceptance().mark, FAIL, 'without a decision it is not met');
   const plan = readPlan(entry);
-  plan.tasks[0].decisions = ['The export size limit is revised: it stays under 40 MB.'];
-  fs.writeFileSync(path.join(entry.dir, 'plan.json'), JSON.stringify(plan, null, 2));
-  assert.deepEqual([acceptance().mark, acceptance().text], [OK, '1 of 2 met, 1 by a decision of the user']);
-  plan.tasks[0].decisions = ['Use Postgres for storage.'];
-  fs.writeFileSync(path.join(entry.dir, 'plan.json'), JSON.stringify(plan, null, 2));
-  assert.equal(acceptance().mark, FAIL, 'a decision about something else does not cover it');
+  const decide = (decisions) => {
+    plan.tasks[0].decisions = decisions;
+    fs.writeFileSync(path.join(entry.dir, 'plan.json'), JSON.stringify(plan, null, 2));
+    return acceptance();
+  };
+  // A plain note is shown but excuses nothing, even when it shares words with the criterion.
+  const noted = decide(['The export size limit is revised: it stays under 40 MB.']);
+  assert.equal(noted.mark, FAIL, 'a note is not a decision about a criterion');
+  assert.ok(noted.details.some((d) => d.includes('plan.json records a decision: The export size limit')), 'the note is still shown');
+  const named = decide([{ criterion: 'Export **stays under** 15 MB', note: 'The limit is revised to 40 MB.' }]);
+  assert.deepEqual([named.mark, named.text], [OK, '1 of 2 met, 1 by a decision of the user'], 'case, emphasis and spaces are ignored');
+  assert.ok(named.details.some((d) => d.includes('The limit is revised to 40 MB.')));
+  assert.equal(decide([{ criterion: 'loads in under 300 ms', note: 'fine' }]).mark, FAIL, 'a decision naming another criterion does not cover it');
+  assert.equal(decide([{ criterion: '15 MB', note: 'too short to name one criterion' }]).mark, FAIL, 'a criterion under 12 characters names nothing');
+  assert.equal(decide([{ note: 'no criterion named' }, 'Use Postgres for storage.']).mark, FAIL);
+});
+
+test('decisionsOf reads notes and named criteria, and ignores anything else', () => {
+  const { notes, decidedFor } = decisionsOf({ decisions: ['a note', { criterion: 'Resume prompt keeps the tag', note: 'T1 did it' }, { criterion: 7 }, null, 3] });
+  assert.deepEqual(notes, ['a note', 'T1 did it']);
+  assert.equal(decidedFor('Scope item 8, **resume prompt keeps the tag** line: done by T1'), true);
+  assert.equal(decidedFor('resume prompt keeps T1 tag'), false);
+  assert.equal(decisionsOf({}).decidedFor('anything at all here'), false);
 });
