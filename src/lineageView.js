@@ -136,13 +136,20 @@ function buildGraphData(graph, { mode, focus, expanded = [] }) {
  */
 function handoffFor(graph, cwd, id) {
   const root = path.resolve(storeDir(cwd));
+  // A session's handoff node lists its versions (newest first); its `file` is the latest. Every
+  // version of every handoff node made from the session is a candidate, the newest first.
   const found = graph
     .neighbors(id, { types: ['handoff_of'], direction: 'in' })
     .map((n) => n.node)
-    .filter((n) => n.kind === 'handoff' && typeof n.attrs.file === 'string')
-    .sort((a, b) => String(b.attrs.at || '').localeCompare(String(a.attrs.at || '')));
-  for (const h of found) {
-    const file = findHandoff(root, h.attrs.file);
+    .filter((n) => n.kind === 'handoff')
+    .flatMap((n) => [...(Array.isArray(n.attrs.versions) ? n.attrs.versions : []), { file: n.attrs.file, at: n.attrs.at }])
+    .filter((v) => v && typeof v.file === 'string')
+    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  const tried = new Set();
+  for (const v of found) {
+    if (tried.has(v.file)) continue;
+    tried.add(v.file);
+    const file = findHandoff(root, v.file);
     if (file) return { file, missing: false };
   }
   return { file: '', missing: found.length > 0 };

@@ -145,7 +145,7 @@ Saved handoffs would grow without end, and searching re-reads them, so CarryCont
 - A branch that was merged into the base branch, or deleted, and has had no handoff for 14 days has its handoffs moved into one file, `handoffs/_archive/<branch>.jsonl.gz`. It stays in the panel under **Older branches**; opening one of its handoffs shows that handoff in a read-only tab.
 - Over `carrycontext.storage.maxMB` (default 200), compressed versions and then archived ones are deleted, oldest first. If the limit still can't be met, you get one warning.
 
-Never removed, whatever the settings: each session's latest handoff, the lineage graph, the decision logs and the usage ledger. Every handoff that is deleted or archived leaves a marker in the lineage graph, so a chain of sessions stays connected.
+Never removed, whatever the settings: each session's latest handoff, the lineage graph, the decision logs and the usage ledger. The lineage graph keeps one handoff node per session and drops versions from it as they are deleted, so a chain of sessions stays connected. The graph itself stays small: older parts of its log move into compressed segments (`graph/segments/`), kept for audit.
 
 This runs after a handoff is saved, at most once an hour, and never alongside another cleanup. **Show Storage Use** breaks down the store (latest, versions, compressed, archives, graph, decisions, usage, backups) and says what the next cleanup would free; **Clean Up Now** shows that preview and asks before it changes anything. The three settings are user settings, so a cloned repo can't make your handoffs expire sooner.
 

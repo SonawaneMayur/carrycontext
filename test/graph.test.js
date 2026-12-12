@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const zlib = require('zlib');
 const path = require('path');
 const { spawn } = require('child_process');
 const { sandbox } = require('./helpers/env');
@@ -27,16 +28,22 @@ const fresh = (opts = {}) => {
 };
 const session = (graph, id, attrs = {}) =>
   graph.addNode({ kind: 'session', key: keys.session('claude', id), attrs: { provider: 'claude', sessionId: id, ...attrs } });
-/** Fold every line of the log, as a reader with no snapshot and no cache would. */
+/** Fold every line ever written (the rotated segments, then the live log), as a reader with no snapshot and no cache would. */
 function replay(cwd) {
   const m = new Model();
-  for (const line of fs.readFileSync(logOf(cwd), 'utf8').split('\n')) {
+  const seg = path.join(graphDir(cwd), 'segments');
+  const parts = fs.existsSync(seg) ? fs.readdirSync(seg).filter((f) => /^\d+\.jsonl\.gz$/.test(f)).sort((x, y) => parseInt(x, 10) - parseInt(y, 10)) : [];
+  const text = [...parts.map((f) => zlib.gunzipSync(fs.readFileSync(path.join(seg, f))).toString('utf8')), fs.readFileSync(logOf(cwd), 'utf8')].join('');
+  for (const line of text.split('\n')) {
     if (!line.trim()) continue;
+    let r;
     try {
-      m.apply(JSON.parse(line));
+      r = JSON.parse(line);
     } catch {
       m.skip();
+      continue;
     }
+    if (!(r.v === 2 && r.op === 'base')) m.apply(r);
   }
   return m;
 }
@@ -235,9 +242,14 @@ test('snapshot plus the rest of the log is exactly a full replay', () => {
   assert.deepEqual(reader.read().toJSON(), full, 'a new reader: snapshot, then the rest');
   assert.equal(reader.info().fromSnapshot, true);
   assert.ok(reader.info().offset > 0);
-  const report = graph.verify();
+  assert.ok(reader.info().segments > 0, 'the log was rotated as it grew');
+  const report = graph.verify({ deep: true });
   assert.equal(report.snapshot.usable, true);
-  assert.equal(report.snapshot.matches, true);
+  assert.equal(report.snapshot.matches, true, 'the snapshot is what replaying every segment and the live log gives');
+  assert.deepEqual([report.segments.gaps, report.segments.damaged], [[], []]);
+  assert.equal(report.corruptCount, 1, 'the garbage line, wherever it is now');
+  const plain = graph.verify();
+  assert.equal(plain.snapshot.matches, undefined, 'without the segments there is nothing to compare it with');
 
   // snapshot() folds everything in now; a reader then has nothing left to replay.
   assert.equal(graph.snapshot().written, true);
@@ -543,17 +555,24 @@ test('5,000 sessions and about 25,000 edges load in well under 300 ms', () => {
   }
   fs.writeFileSync(path.join(dir, 'graph.jsonl'), out.join('\n') + '\n');
 
+  // The best of three runs: other test files running at the same time (npm test runs them in
+  // parallel) or a slow CI machine can stall one run, but not all three; a real slowdown slows each.
   const time = (fn) => {
-    const start = process.hrtime.bigint();
-    const result = fn();
-    return { result, ms: Number(process.hrtime.bigint() - start) / 1e6 };
+    let best = { result: undefined, ms: Infinity };
+    for (let i = 0; i < 3; i++) {
+      const start = process.hrtime.bigint();
+      const result = fn();
+      const ms = Number(process.hrtime.bigint() - start) / 1e6;
+      if (ms < best.ms) best = { result, ms };
+    }
+    return best;
   };
   const replayed = time(() => createJsonlEngine(dir, { snapshotLines: Infinity }).read());
   assert.equal(replayed.result.nodes.size, 8100);
   assert.equal(replayed.result.edges.size, 24999);
-  createJsonlEngine(dir).read(); // writes the snapshot
-  const reader = createJsonlEngine(dir);
-  const snapped = time(() => reader.read());
+  createJsonlEngine(dir).read(); // writes the snapshot (and rotates the log)
+  let reader = createJsonlEngine(dir);
+  const snapped = time(() => (reader = createJsonlEngine(dir)).read());
   assert.equal(reader.info().fromSnapshot, true);
   assert.equal(snapped.result.edges.size, 24999);
   const walked = time(() => snapped.result.walk(ids[4999], 'up', { depth: 100 }));

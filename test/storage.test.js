@@ -34,6 +34,19 @@ const run = (cwd, config, opts = {}) => storage.cleanup(cwd, config, { now: NOW,
 const never = () => false;
 const names = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+/** Every version the graph's history took off a handoff node, with the reason its record gives: from the segments and the live log. */
+function dropped(cwd) {
+  const dir = inStore(cwd, 'graph');
+  const seg = path.join(dir, 'segments');
+  const parts = fs.existsSync(seg) ? fs.readdirSync(seg).filter((f) => /^\d+\.jsonl\.gz$/.test(f)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10)) : [];
+  const text = [...parts.map((f) => zlib.gunzipSync(fs.readFileSync(path.join(seg, f))).toString('utf8')), fs.readFileSync(path.join(dir, 'graph.jsonl'), 'utf8')].join('');
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .flatMap((r) => (r.op === 'node' ? (r.drop || []).map((key) => ({ key, reason: r.reason })) : []));
+}
+const reasonOf = (cwd, key) => dropped(cwd).find((d) => d.key === key)?.reason;
 
 /** The catalog without file paths, for comparing before and after files change form. */
 const outline = (cwd) =>
@@ -91,11 +104,15 @@ test('compressing a file that holds any bytes, and one that changes meanwhile', 
   assert.equal(pack.readHandoffText({}), null);
 });
 
-test('earlier versions past the keep time or the version limit are deleted, and marked removed in the graph', () => {
+test('earlier versions past the keep time or the version limit are deleted, and taken off the session\'s handoff node', () => {
   const cwd = env.project();
   const pay = addSession(cwd, { slug: 'main', title: 'Payments', id: 'aaaa1111', ages: [1, 2, 3, 20, 45, 400], now: NOW });
-  const graph = openGraph(cwd); // imports the six handoffs
-  assert.equal(graph.nodes({ kind: 'handoff' }).length, 6);
+  const graph = openGraph(cwd); // imports the six handoffs, as one node
+  const key = (v) => keys.handoff(`handoffs/main/${v.name}`);
+  const node = graph.handoffOf(graph.findBySession('claude', 'aaaa1111').id);
+  assert.equal(graph.nodes({ kind: 'handoff' }).length, 1, 'one handoff node for the session');
+  assert.deepEqual(node.attrs.versions.map((v) => v.file), pay.map((v) => `handoffs/main/${v.name}`), 'listing every version, newest first');
+  assert.ok(pay.every((v) => graph.findByKey(key(v))?.id === node.id), 'and found by any of them');
 
   const report = run(cwd, cfg({}, 3), { finished: never });
   assert.deepEqual([report.deleted.expired, report.deleted.overLimit], [2, 1]);
@@ -104,14 +121,16 @@ test('earlier versions past the keep time or the version limit are deleted, and 
     ['step-4.md', 'step-5.md', 'step-6.md'],
     'the three newest are kept',
   );
-  const reasonOf = (v) => graph.getNode(graph.findByKey(keys.handoff(`handoffs/main/${v.name}`)).id).tombstone?.reason;
-  assert.match(reasonOf(pay[3]), /^deleted: over the limit of 3 versions/);
-  assert.match(reasonOf(pay[4]), /^deleted: older than 30 days/);
-  assert.match(reasonOf(pay[5]), /^deleted: older than 30 days/);
-  assert.equal(reasonOf(pay[0]), undefined, 'kept handoffs are not marked');
+  assert.match(reasonOf(cwd, key(pay[3])), /^deleted: over the limit of 3 versions/);
+  assert.match(reasonOf(cwd, key(pay[4])), /^deleted: older than 30 days/);
+  assert.match(reasonOf(cwd, key(pay[5])), /^deleted: older than 30 days/);
+  assert.equal(reasonOf(cwd, key(pay[0])), undefined, 'kept handoffs are not taken off');
   assert.equal(report.tombstoned, 3);
-  assert.equal(graph.nodes({ kind: 'handoff' }).length, 3, 'removed ones are left out of the default list');
-  assert.equal(graph.nodes({ kind: 'handoff', includeTombstoned: true }).length, 6, 'but their nodes stay');
+  const after = graph.getNode(node.id);
+  assert.deepEqual(after.attrs.versions.map((v) => v.file), pay.slice(0, 3).map((v) => `handoffs/main/${v.name}`));
+  assert.deepEqual(pay.map((v) => graph.findByKey(key(v))?.id), [node.id, node.id, node.id, undefined, undefined, undefined], 'deleted versions no longer resolve');
+  assert.equal(after.tombstone, undefined, 'the node stays, with its latest');
+  assert.equal(after.attrs.latest.file, `handoffs/main/${pay[0].name}`);
 });
 
 test('a finished branch idle for 14 days is archived; it stays listed, and every handoff opens with the same text', () => {
@@ -206,11 +225,12 @@ test('removed and archived handoffs keep their node and edges: ancestors and des
 
   const report = run(cwd, cfg(), { finished: () => true });
   assert.deepEqual([report.archived.handoffs, report.deleted.expired], [3, 1]);
-  assert.equal(report.tombstoned, 4);
-  const reasons = [...a, ...b, ...c].map((v) => graph.getNode(graph.findByKey(keys.handoff(`handoffs/feature__done/${v.name}`)).id).tombstone?.reason);
-  assert.deepEqual(reasons.map((r) => r.split(':')[0]), ['archived', 'archived', 'deleted', 'archived']);
-  assert.match(reasons[0], /^archived: handoffs\/_archive\/feature__done\.jsonl\.gz$/);
-  assert.match(reasons[2], /^deleted: older than 30 days$/);
+  assert.equal(report.tombstoned, 1, 'only the deleted one is taken off; archived ones still exist');
+  const key = (v) => keys.handoff(`handoffs/feature__done/${v.name}`);
+  const found = [...a, ...b, ...c].map((v) => graph.findByKey(key(v))?.id);
+  assert.deepEqual(found, [graph.handoffOf(sa.id).id, graph.handoffOf(sb.id).id, undefined, graph.handoffOf(sc.id).id]);
+  assert.match(reasonOf(cwd, key(b[1])), /^deleted: older than 30 days$/);
+  assert.ok([sa, sb, sc].every((s) => !graph.handoffOf(s.id).tombstone), 'no handoff node is removed');
 
   assert.deepEqual(chain(), [sb.id, sa.id], 'ancestors');
   assert.deepEqual(graph.descendants(sa.id).map((x) => x.node.id), [sb.id, sc.id], 'descendants');
@@ -219,7 +239,7 @@ test('removed and archived handoffs keep their node and edges: ancestors and des
   assert.equal(graph.verify().ok, true, 'and the graph is healthy');
 });
 
-test('handoffs an older version already deleted get their tombstone on the next cleanup', () => {
+test('handoffs an older version already deleted are taken off their node on the next cleanup', () => {
   const cwd = env.project();
   const w = addSession(cwd, { slug: 'main', title: 'Payments', id: 'aaaa1111', ages: [1, 2, 3], now: NOW });
   const graph = openGraph(cwd);
@@ -229,10 +249,12 @@ test('handoffs an older version already deleted get their tombstone on the next 
   fs.utimesSync(`${w[1].file}.gz`, w[1].at / 1000, w[1].at / 1000);
   const report = run(cwd, cfg(), { finished: never });
   assert.equal(report.tombstoned, 1);
-  const state = (v) => graph.getNode(graph.findByKey(keys.handoff(`handoffs/main/${v.name}`)).id).tombstone?.reason;
-  assert.match(state(w[2]), /removed before the storage tiers/);
-  assert.equal(state(w[1]), undefined, 'a handoff that exists in another form is not removed');
-  assert.equal(state(w[0]), undefined);
+  const key = (v) => keys.handoff(`handoffs/main/${v.name}`);
+  assert.match(reasonOf(cwd, key(w[2])), /removed before the storage tiers/);
+  assert.equal(graph.findByKey(key(w[2])), undefined);
+  assert.equal(reasonOf(cwd, key(w[1])), undefined, 'a handoff that exists in another form is not removed');
+  assert.ok(graph.findByKey(key(w[1])) && graph.findByKey(key(w[0])));
+  assert.deepEqual(graph.findByKey(key(w[0])).attrs.versions.map((v) => v.file), [w[0], w[1]].map((v) => `handoffs/main/${v.name}`));
   assert.equal(run(cwd, cfg(), { finished: never }).tombstoned, 0, 'once');
 });
 
@@ -247,7 +269,7 @@ async function save(cwd, id, text, config) {
   return h.updateHandoff({ cwd, sessions: [{ adapter: getProvider('claude'), ref }], trigger: 'test', config, getApiKey: async () => undefined });
 }
 
-test('saving a handoff: versions beyond handoffLimit are tombstoned, and the storage tiers run after it, once an hour', async () => {
+test('saving a handoff: versions beyond handoffLimit are taken off its node, and the storage tiers run after it, once an hour', async () => {
   const cwd = env.project();
   const config = cfg({}, 3);
   const first = await save(cwd, 'pay', 'Build the payments page', config);
@@ -264,9 +286,12 @@ test('saving a handoff: versions beyond handoffLimit are tombstoned, and the sto
   assert.equal(readState(cwd).lastRun, stamp);
   let versions = catalog(cwd)[0].sessions[0].versions;
   assert.equal(versions.length, 3, 'the limit holds');
-  const removed = () => graph.nodes({ kind: 'handoff', includeTombstoned: true }).filter((n) => n.tombstone);
+  const removed = () => dropped(cwd);
   assert.equal(removed().length, 1);
-  assert.match(removed()[0].tombstone.reason, /^deleted: over the limit of 3 versions$/);
+  assert.match(removed()[0].reason, /^deleted: over the limit of 3 versions$/);
+  const nodes = graph.nodes({ kind: 'handoff', includeTombstoned: true });
+  assert.equal(nodes.length, 1, 'one handoff node for the session');
+  assert.deepEqual(nodes[0].attrs.versions.map((v) => v.file), versions.map((v) => path.relative(storeDir(cwd), v.file).split(path.sep).join('/')), 'listing the three kept, newest first');
 
   // Twelve days pass (the three versions age together, keeping their order), and an hour later the tiers run after the next save.
   versions.forEach((v, i) => {
@@ -278,7 +303,7 @@ test('saving a handoff: versions beyond handoffLimit are tombstoned, and the sto
   assert.equal(later.storage.compressed.files, 2, JSON.stringify(later.storage));
   versions = catalog(cwd)[0].sessions[0].versions;
   assert.deepEqual(versions.map((v) => path.extname(v.file) === '.gz'), [false, true, true]);
-  assert.equal(removed().length, 2, 'the oldest went with the limit, and was marked');
+  assert.equal(removed().length, 2, 'the oldest went with the limit, and was taken off');
   assert.ok(readState(cwd).lastRun > stamp);
 });
 

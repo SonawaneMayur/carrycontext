@@ -12,9 +12,9 @@
 const path = require('path');
 const { storeDir } = require('../config');
 const { withLock } = require('../util');
-const { createJsonlEngine } = require('./jsonl');
+const { createJsonlEngine, MAX_LINE_BYTES } = require('./jsonl');
 const { KINDS, EDGE_TYPES, BY, TAGGED, edgeId, rank } = require('./model');
-const { tagOf, isTag } = require('./tags');
+const { tagOf, isTag, keys: keyOf } = require('./tags');
 const { backfill: importExisting } = require('./backfill');
 
 /** @typedef {import('./model').Node} Node */
@@ -31,7 +31,9 @@ const { backfill: importExisting } = require('./backfill');
  * @property {() => import('./model').Model} read
  * @property {(record: object) => void} append
  * @property {() => {written: boolean, lines: number, bytes: number}} snapshot
- * @property {() => any} verify
+ * @property {(opts?: {deep?: boolean}) => any} verify
+ * @property {<T>(fn: () => T) => T} [batch]               optional: run fn with appends written in one go
+ * @property {<T>(fn: () => T) => T} [locked]              optional: run fn holding lockFile (re-entrant)
  * @property {() => boolean} exists                          whether the graph was ever created here
  * @property {() => void} create                             create it empty
  * @typedef {(dir: string) => Engine} EngineFactory
@@ -103,7 +105,7 @@ class GraphStore {
     const known = m.byKey.get(key);
     if (known) return known;
     const short = tagOf(key);
-    const taken = m.nodes.get(short);
+    const taken = m.nodes.get(m.resolve(short));
     return !taken || taken.keys.includes(key) ? short : tagOf(key, 8);
   }
 
@@ -111,19 +113,20 @@ class GraphStore {
    * Add a node, or add to one. Attributes merge: each one given replaces the stored value, unless
    * `fillOnly`, which only fills in attributes the node doesn't have yet (for imports, which must
    * never undo newer facts). Writes nothing when nothing would change.
-   * @param {{kind: NodeKind, key: string, id?: string, attrs?: Record<string, any>, by?: By, fillOnly?: boolean}} node
+   * @param {{kind: NodeKind, key: string, id?: string, attrs?: Record<string, any>, by?: By, fillOnly?: boolean, keys?: string[]}} node
    *   key: what the node is ("claude:<full id>", "plan:<id>", "branch:main", "file:src/a.js"...).
    *   id: a tag already given to this key elsewhere (in plan.json, or a handoff's Tag line). A key
    *   the graph already knows always keeps its id: tags never change.
+   *   keys: more keys for the same node (a handoff's other versions), written with it.
    * @returns {Node}
    */
-  addNode({ kind, key, id, attrs = {}, by = 'auto', fillOnly = false }) {
+  addNode({ kind, key, id, attrs = {}, by = 'auto', fillOnly = false, keys = [] }) {
     if (!KINDS.includes(kind)) throw new Error(`Unknown node kind "${kind}".`);
     if (typeof key !== 'string' || !key) throw new Error('A node needs a key.');
     if (!TAGGED.has(kind) && !key.startsWith(`${kind}:`)) throw new Error(`A ${kind} node's key starts with "${kind}:".`);
     if (!BY.includes(by)) throw new Error(`Unknown "by": ${by}.`);
     const m = this.model;
-    const nodeId = m.byKey.get(key) || (TAGGED.has(kind) && id) || this.idFor(kind, key);
+    const nodeId = m.resolve(m.byKey.get(key) || (TAGGED.has(kind) && id) || this.idFor(kind, key));
     if (TAGGED.has(kind) && !isTag(nodeId)) throw new Error(`"${nodeId}" is not a tag.`);
     const existing = m.nodes.get(nodeId);
     if (existing && existing.kind !== kind) throw new Error(`${nodeId} is a ${existing.kind}, not a ${kind}.`);
@@ -134,10 +137,87 @@ class GraphStore {
       changed[k] = v;
     }
     const newKey = TAGGED.has(kind) && !existing?.keys.includes(key);
+    const more = TAGGED.has(kind) ? [...new Set(keys)].filter((k) => k && k !== key && !existing?.keys.includes(k) && (!m.byKey.has(k) || m.resolve(/** @type {string} */ (m.byKey.get(k))) === nodeId)) : [];
     const revive = Boolean(existing && !fillOnly && m.tombstoneOf(nodeId));
-    if (existing && !newKey && !revive && !Object.keys(changed).length) return /** @type {Node} */ (m.getNode(nodeId));
-    this.engine.append({ v: 1, op: 'node', id: nodeId, kind, ...(newKey ? { key } : {}), attrs: changed, by, ts: this.stamp() });
+    if (existing && !newKey && !more.length && !revive && !Object.keys(changed).length) return /** @type {Node} */ (m.getNode(nodeId));
+    const ts = this.stamp();
+    const first = { v: 1, op: 'node', id: nodeId, kind, ...(newKey ? { key } : {}), attrs: changed, by, ts };
+    this.appendChunked(first, 'keys', more, (rest) => ({ v: 1, op: 'node', id: nodeId, kind, keys: rest, attrs: {}, by, ts: this.stamp() }));
     return /** @type {Node} */ (this.model.getNode(nodeId));
+  }
+
+  /**
+   * Append `record` with `list` as its `field`, as many items as keep the line under the limit, and
+   * the rest in more records made by `next(items)`.
+   */
+  appendChunked(record, field, list, next) {
+    const items = [...list];
+    let rec = record;
+    for (let first = true; ; first = false) {
+      const take = [];
+      let bytes = Buffer.byteLength(JSON.stringify(rec)) + field.length + 8;
+      while (items.length) {
+        const size = Buffer.byteLength(JSON.stringify(items[0])) + 1;
+        if (bytes + size >= MAX_LINE_BYTES - 64) break;
+        bytes += size;
+        take.push(items.shift());
+      }
+      if (!take.length && items.length && !first) throw new Error(`A lineage record must stay under ${MAX_LINE_BYTES} bytes.`);
+      this.engine.append(take.length ? { ...rec, [field]: take } : rec);
+      if (!items.length) return;
+      rec = next([]);
+    }
+  }
+
+  /**
+   * A session's handoff node: the one node that stands for all its saved handoffs.
+   * @param {string} session  the session's tag
+   * @returns {Node | undefined}
+   */
+  handoffOf(session) {
+    return this.model.handoffOf(session);
+  }
+
+  /**
+   * Take versions off a handoff node, when their files were deleted: they leave its `versions` list
+   * and their `handoff:<file>` keys. When the latest one is among them, the whole node is removed
+   * (tombstoned) instead, since nothing of the session's handoffs is left to open.
+   * @param {string} id  the handoff node
+   * @param {string[]} files  versions, relative to the store as recorded ("handoffs/<branch>/<name>.md")
+   * @param {{reason: string, by?: By}} opts
+   * @returns {number} how many of the files the node still listed or answered to
+   */
+  removeVersions(id, files, { reason, by = 'auto' }) {
+    if (!BY.includes(by)) throw new Error(`Unknown "by": ${by}.`);
+    const n = this.model.getNode(id);
+    if (!n || n.kind !== 'handoff' || !files.length) return 0;
+    const gone = new Set(files);
+    const listed = Array.isArray(n.attrs.versions) ? n.attrs.versions : [];
+    const versions = listed.filter((v) => !gone.has(v?.file));
+    const drop = files.map((f) => keyOf.handoff(f)).filter((k) => n.keys.includes(k));
+    const count = files.filter((f) => listed.some((v) => v?.file === f) || n.keys.includes(keyOf.handoff(f))).length;
+    const latest = n.attrs.latest?.file ?? n.attrs.file;
+    if (versions.length !== listed.length || drop.length) {
+      const record = { v: 1, op: 'node', id: n.id, kind: 'handoff', attrs: versions.length === listed.length ? {} : { versions }, reason: String(reason || ''), by, ts: this.stamp() };
+      this.appendChunked(record, 'drop', drop, () => ({ v: 1, op: 'node', id: n.id, kind: 'handoff', attrs: {}, reason: String(reason || ''), by, ts: this.stamp() }));
+    }
+    // After the record above, which would otherwise count as a newer write that brings the node back.
+    if (gone.has(latest) && !n.tombstone) {
+      this.engine.append({ v: 1, op: 'tombstone', id: n.id, file: latest, reason: String(reason || ''), by, ts: this.stamp() });
+      return Math.max(count, 1);
+    }
+    return count;
+  }
+
+  /**
+   * Run fn with every write it makes folded in memory and appended in one go at the end (the first
+   * import writes tens of thousands of records). Reads inside fn see the writes already.
+   * @template T
+   * @param {() => T} fn
+   * @returns {T}
+   */
+  batch(fn) {
+    return this.engine.batch ? this.engine.batch(fn) : fn();
   }
 
   /**
@@ -152,8 +232,10 @@ class GraphStore {
     if (!BY.includes(by)) throw new Error(`Unknown "by": ${by}.`);
     if (typeof confidence !== 'number' || !(confidence >= 0 && confidence <= 1)) throw new Error('confidence is a number from 0 to 1.');
     if (type === 'root' ? from !== to : from === to) throw new Error(type === 'root' ? 'A root edge goes from a session to itself.' : 'An edge joins two different nodes.');
-    const [a, b] = type === 'related' && from > to ? [to, from] : [from, to];
     const m = this.model;
+    [from, to] = [m.resolve(from), m.resolve(to)];
+    if (type !== 'root' && from === to) throw new Error('An edge joins two different nodes.');
+    const [a, b] = type === 'related' && from > to ? [to, from] : [from, to];
     for (const end of [a, b]) if (!m.nodes.has(end)) throw new Error(`No node ${end} in the lineage graph.`);
     const id = edgeId(a, type, b);
     const e = m.edges.get(id);
@@ -193,8 +275,12 @@ class GraphStore {
   tombstone(id, { reason, by = 'auto' }) {
     if (!BY.includes(by)) throw new Error(`Unknown "by": ${by}.`);
     const m = this.model;
-    if (!m.nodes.has(id) || m.tombstoneOf(id)) return false;
-    this.engine.append({ v: 1, op: 'tombstone', id, reason: String(reason || ''), by, ts: this.stamp() });
+    id = m.resolve(id);
+    const n = m.nodes.get(id);
+    if (!n || m.tombstoneOf(id)) return false;
+    // On a handoff node, a tombstone without `file` would mean one version (see Model.applyTombstone): name the latest.
+    const file = n.kind === 'handoff' && typeof n.attrs.latest?.file === 'string' ? { file: n.attrs.latest.file } : {};
+    this.engine.append({ v: 1, op: 'tombstone', id, ...file, reason: String(reason || ''), by, ts: this.stamp() });
     return true;
   }
 
@@ -267,9 +353,13 @@ class GraphStore {
     return this.model.nodeList(opts);
   }
 
-  /** What loading skips or can't trust, by line; see jsonl.js. */
-  verify() {
-    return { ...this.engine.verify(), warnings: [...this.warnings] };
+  /**
+   * What loading skips or can't trust, by line; see jsonl.js. `deep` also replays the log's
+   * compressed segments and checks that none is missing, damaged or out of place.
+   * @param {{deep?: boolean}} [opts]
+   */
+  verify(opts) {
+    return { ...this.engine.verify(opts), warnings: [...this.warnings] };
   }
 
   /** Fold the log into the snapshot now (it also happens by itself as the log grows). */
@@ -308,15 +398,17 @@ function openGraph(cwd, { engine = 'jsonl', backfill = true } = {}) {
 
 /** Import what the project already has, then create the graph, so this happens only once. */
 function firstOpen(graph, cwd) {
-  withLock(graph.engine.lockFile, () => {
+  const locked = graph.engine.locked || ((fn) => withLock(graph.engine.lockFile, fn));
+  locked(() => {
     if (graph.engine.exists()) return; // another process did it while this one waited
     try {
-      importExisting(graph, cwd);
+      graph.batch(() => importExisting(graph, cwd));
     } catch (e) {
       graph.warnings.push(`Importing saved handoffs and plans failed: ${e.message}`);
     } finally {
       graph.engine.create();
     }
+    void graph.model; // a big import is snapshotted (and the log rotated) now, while the lock is held
   });
 }
 

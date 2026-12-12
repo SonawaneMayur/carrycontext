@@ -440,7 +440,7 @@ async function writeBranchHandoff({ cwd, branch, current, messages, sessions, so
   const sessionFile = saveHandoff(cwd, doc, config, branch, handoffFileName(sessions, session, description, config.redact));
   if (lineage.graph && sessionTag) {
     try {
-      recordHandoff(lineage.graph, { cwd, file: sessionFile, sessions: lineage.ids.map((x) => x.tag).filter(Boolean) });
+      recordHandoff(lineage.graph, { cwd, file: sessionFile, sessions: lineage.ids.map((x) => x.tag).filter(Boolean), limit: Number(config.handoffLimit) || undefined });
     } catch (e) {
       lineage.error ||= e.message;
     }

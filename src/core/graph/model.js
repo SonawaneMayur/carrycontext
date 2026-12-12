@@ -6,10 +6,17 @@
 // Records only accumulate. A node's attributes merge, and the newest `ts` wins for each attribute.
 // An edge is stored once per id; an unlink hides it until a newer link; a tombstone hides a node
 // until a newer write. Folding the same records in the same order always gives the same graph, so
-// a snapshot of a fold plus the records after it is the same as folding everything.
+// a snapshot of a fold plus the records after it is the same as folding everything (except what a
+// lean snapshot leaves out of removed nodes, see toJSON).
+//
+// Handoffs: one node per session, whose keys are every saved version's `handoff:<file>` and whose
+// `versions` lists them. Graphs written before that (one node per version) are folded into this
+// shape as they load: a handoff node for a session that already has one becomes an alias of it,
+// and its key, version, edges and tombstone are carried over (see applyNode).
 //
 // Nothing in here may import 'vscode'.
 const crypto = require('crypto');
+const { tagOf } = require('./tags');
 
 /** @typedef {'session'|'handoff'|'plan'|'task'|'thread'|'branch'|'file'|'commit'|'external'} NodeKind */
 /** @typedef {'continues'|'forks'|'merges'|'part_of'|'related'|'touches'|'on_branch'|'handoff_of'|'result_of'|'root'} EdgeType */
@@ -49,7 +56,14 @@ const CHILD_TO_PARENT = new Set(['continues', 'forks', 'part_of']);
 const LINEAGE = ['continues', 'forks', 'merges', 'part_of'];
 /** Edges that place a session somewhere (see unplaced()). */
 const PLACING = new Set(['continues', 'forks', 'merges', 'part_of', 'related', 'root']);
+/** Edges a lean snapshot leaves out when either end is removed: details, not lineage. */
+const DETAIL = new Set(['touches', 'on_branch']);
+/** The record format. */
 const FORMAT = 1;
+/** The format of a folded state (toJSON): 1 is T1's full objects, 2 the compact, lean one. */
+const STATE_FORMAT = 2;
+/** At most this many versions a handoff node lists when the fold builds the list itself. */
+const MAX_VERSIONS = 50;
 
 /** The id of an edge; `related` goes either way, so its ends are put in order first. */
 function edgeId(from, type, to) {
@@ -59,6 +73,8 @@ function edgeId(from, type, to) {
 
 const isPlain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 2048;
+const isIdList = (v) => v === undefined || (Array.isArray(v) && v.every(isId));
+const later = (a, b) => (a === undefined || b > a ? b : a);
 const rank = (by) => BY.indexOf(by);
 const newest = (n) => n.attrs.lastAt || n.updated || '';
 
@@ -73,13 +89,13 @@ function check(r) {
   if (r.v !== FORMAT || typeof r.ts !== 'string' || !r.ts || typeof r.by !== 'string') return 'invalid';
   switch (r.op) {
     case 'node':
-      return isId(r.id) && KINDS.includes(r.kind) && (r.attrs === undefined || isPlain(r.attrs)) && (r.key === undefined || isId(r.key)) ? 'ok' : 'invalid';
+      return isId(r.id) && KINDS.includes(r.kind) && (r.attrs === undefined || isPlain(r.attrs)) && (r.key === undefined || isId(r.key)) && isIdList(r.keys) && isIdList(r.drop) ? 'ok' : 'invalid';
     case 'edge':
       return isId(r.from) && isId(r.to) && EDGE_TYPES.includes(r.type) && r.id === edgeId(r.from, r.type, r.to) ? 'ok' : 'invalid';
     case 'unlink':
       return isId(r.edge) ? 'ok' : 'invalid';
     case 'tombstone':
-      return isId(r.id) ? 'ok' : 'invalid';
+      return isId(r.id) && (r.file === undefined || isId(r.file)) ? 'ok' : 'invalid';
     default:
       return 'invalid';
   }
@@ -87,7 +103,7 @@ function check(r) {
 
 class Model {
   constructor() {
-    /** @type {Map<string, {id: string, kind: NodeKind, keys: string[], attrs: Record<string, any>, attrTs: Record<string, string>, by: By, ts: string, updated: string}>} */
+    /** @type {Map<string, {id: string, kind: NodeKind, keys: string[], attrs: Record<string, any>, attrTs: Record<string, string>, by: By, ts: string, updated: string, aliases?: string[]}>} */
     this.nodes = new Map();
     /** @type {Map<string, {id: string, from: string, to: string, type: EdgeType, by: By, confidence: number, ts: string, user: boolean}>} */
     this.edges = new Map();
@@ -101,6 +117,8 @@ class Model {
     this.conflicts = [];
     /** Lines folded in, and lines skipped. */
     this.counts = { records: 0, invalid: 0, unsupported: 0 };
+    /** The version file each handoff id was first written for, while this fold read its records (never stored). @type {Map<string, string>} */
+    this.origin = new Map();
     this.derive();
   }
 
@@ -112,8 +130,26 @@ class Model {
     this.in = new Map();
     /** "<provider>:<first 8 characters of the session id>" → session node ids. @type {Map<string, Set<string>>} */
     this.byPrefix = new Map();
+    /** The id of a handoff node folded into another → that node's id. @type {Map<string, string>} */
+    this.alias = new Map();
+    /** A session's tag → its handoff node. @type {Map<string, string>} */
+    this.handoffs = new Map();
     for (const e of this.edges.values()) this.indexEdge(e);
-    for (const n of this.nodes.values()) this.indexSession(n);
+    for (const n of this.nodes.values()) {
+      this.indexSession(n);
+      this.indexHandoff(n);
+      for (const a of n.aliases || []) this.alias.set(a, n.id);
+    }
+  }
+
+  /** The id a node goes by now: a handoff version's own id (from an older graph) is its session's handoff node. */
+  resolve(id) {
+    return this.alias.get(id) || id;
+  }
+
+  indexHandoff(n) {
+    const s = n.attrs.session;
+    if (n.kind === 'handoff' && typeof s === 'string' && !this.handoffs.has(s)) this.handoffs.set(s, n.id);
   }
 
   indexEdge(e) {
@@ -154,46 +190,125 @@ class Model {
       const u = this.unlinks.get(r.edge);
       if (!u || r.ts >= u.ts) this.unlinks.set(r.edge, { ts: r.ts, by: r.by, user: Boolean(u?.user) || r.by === 'user' });
       else if (r.by === 'user') u.user = true;
-    } else {
-      const t = this.tombstones.get(r.id);
-      if (!t || r.ts >= t.ts) this.tombstones.set(r.id, { reason: String(r.reason || ''), by: r.by, ts: r.ts });
-    }
+    } else this.applyTombstone(r);
     return 'ok';
   }
 
   applyNode(r) {
-    let n = this.nodes.get(r.id);
+    let id = this.resolve(r.id);
+    let n = this.nodes.get(id);
+    // An older graph's handoff version, for a session whose handoff node exists: fold it into that node.
+    const home = !n && r.kind === 'handoff' && typeof r.attrs?.session === 'string' ? this.nodes.get(this.handoffs.get(r.attrs.session) || '') : undefined;
+    const folded = home?.kind === 'handoff';
+    if (folded) {
+      n = /** @type {NonNullable<typeof home>} */ (home);
+      id = n.id;
+      this.alias.set(r.id, id);
+      (n.aliases ||= []).push(r.id);
+    }
     if (!n) {
-      n = { id: r.id, kind: r.kind, keys: [], attrs: {}, attrTs: {}, by: r.by, ts: r.ts, updated: r.ts };
-      this.nodes.set(r.id, n);
+      n = { id, kind: r.kind, keys: [], attrs: {}, attrTs: {}, by: r.by, ts: r.ts, updated: r.ts };
+      this.nodes.set(id, n);
     } else if (n.kind !== r.kind) {
-      this.conflicts.push({ id: r.id, reason: `written as a ${n.kind} and as a ${r.kind}` });
+      this.conflicts.push({ id, reason: `written as a ${n.kind} and as a ${r.kind}` });
       return;
     }
-    if (r.key && !n.keys.includes(r.key)) {
-      const owner = this.byKey.get(r.key);
-      if (owner && owner !== r.id) this.conflicts.push({ id: r.id, reason: `key ${r.key} already names ${owner}` });
+    for (const key of [r.key, ...(r.keys || [])]) {
+      if (!key || n.keys.includes(key)) continue;
+      const owner = this.byKey.get(key);
+      if (owner && owner !== id) this.conflicts.push({ id, reason: `key ${key} already names ${owner}` });
       else {
-        n.keys.push(r.key);
-        this.byKey.set(r.key, r.id);
+        n.keys.push(key);
+        this.byKey.set(key, id);
       }
     }
-    for (const [k, v] of Object.entries(r.attrs || {})) {
-      if (n.attrTs[k] === undefined || r.ts >= n.attrTs[k]) {
-        n.attrs[k] = v;
-        n.attrTs[k] = r.ts;
+    for (const key of r.drop || []) {
+      const at = n.keys.indexOf(key);
+      if (at < 0 || this.byKey.get(key) !== id) continue;
+      n.keys.splice(at, 1);
+      this.byKey.delete(key);
+    }
+    if (!folded) {
+      for (const [k, v] of Object.entries(r.attrs || {})) {
+        if (n.attrTs[k] === undefined || r.ts >= n.attrTs[k]) {
+          n.attrs[k] = v;
+          n.attrTs[k] = r.ts;
+        }
       }
     }
     if (r.ts > n.updated) n.updated = r.ts;
+    if (n.kind === 'handoff') {
+      const file = r.attrs?.file;
+      // A record in the older shape names one version: add it to the list (newer records carry the list).
+      if (typeof file === 'string' && !Array.isArray(r.attrs?.versions)) {
+        if (!this.origin.has(r.id)) this.origin.set(r.id, file);
+        this.addVersion(n, file, typeof r.attrs?.at === 'string' ? r.attrs.at : '', r.ts);
+      }
+      this.indexHandoff(n);
+    }
     this.indexSession(n);
   }
 
+  /** Add a version to a handoff node's list, newest first, and make the newest its latest. */
+  addVersion(n, file, at, ts) {
+    const list = (Array.isArray(n.attrs.versions) ? n.attrs.versions : []).filter((v) => v?.file !== file);
+    list.push({ file, at });
+    list.sort((a, b) => String(b.at).localeCompare(String(a.at)) || String(a.file).localeCompare(String(b.file)));
+    const latest = list[0];
+    this.setDerived(n, { versions: list.slice(0, MAX_VERSIONS), latest: { ...latest }, file: latest.file, at: latest.at }, ts);
+  }
+
+  setDerived(n, attrs, ts) {
+    for (const [k, v] of Object.entries(attrs)) {
+      n.attrs[k] = v;
+      n.attrTs[k] = later(n.attrTs[k], ts);
+    }
+  }
+
+  /**
+   * A tombstone. On a handoff node that lists versions, one naming a version other than the latest
+   * (by `file`, or for an older graph's record by the version the id was made for) only takes that
+   * version off the list; T7's "archived:" ones change nothing, since an archived handoff still exists.
+   */
+  applyTombstone(r) {
+    const id = this.resolve(r.id);
+    const n = this.nodes.get(id);
+    if (n?.kind === 'handoff' && Array.isArray(n.attrs.versions) && n.attrs.versions.length) {
+      if (r.file === undefined && String(r.reason || '').startsWith('archived:')) return;
+      const file = typeof r.file === 'string' ? r.file : this.originOf(r.id, n);
+      if (!file) return; // a version no longer listed or known
+      if (file !== n.attrs.latest?.file) {
+        const list = n.attrs.versions.filter((v) => v?.file !== file);
+        if (list.length !== n.attrs.versions.length) this.setDerived(n, { versions: list }, r.ts);
+        return;
+      }
+    }
+    const t = this.tombstones.get(id);
+    if (!t || r.ts >= t.ts) this.tombstones.set(id, { reason: String(r.reason || ''), by: r.by, ts: r.ts });
+  }
+
+  /** The version file a handoff id was made from: its key is "handoff:<file>" and the id that key's tag. */
+  originOf(rawId, n) {
+    const known = this.origin.get(rawId);
+    if (known) return known;
+    const key = n.keys.find((k) => k.startsWith('handoff:') && (tagOf(k) === rawId || tagOf(k, 8) === rawId));
+    return key ? key.slice('handoff:'.length) : '';
+  }
+
   applyEdge(r) {
-    const e = this.edges.get(r.id);
+    const from = this.resolve(r.from);
+    const to = this.resolve(r.to);
+    let id = r.id;
+    if (from !== r.from || to !== r.to) {
+      if (from === to && r.type !== 'root') return; // both ends folded into one node
+      id = edgeId(from, r.type, to);
+    }
+    const e = this.edges.get(id);
     const confidence = typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 ? r.confidence : 1;
     if (!e) {
-      const edge = { id: r.id, from: r.from, to: r.to, type: r.type, by: r.by, confidence, ts: r.ts, user: r.by === 'user' };
-      this.edges.set(r.id, edge);
+      const [a, b] = r.type === 'related' && from > to ? [to, from] : [from, to];
+      const edge = { id, from: a, to: b, type: r.type, by: r.by, confidence, ts: r.ts, user: r.by === 'user' };
+      this.edges.set(id, edge);
       this.indexEdge(edge);
       return;
     }
@@ -212,6 +327,7 @@ class Model {
 
   /** The node's tombstone when no newer record brought it back. */
   tombstoneOf(id) {
+    id = this.resolve(id);
     const t = this.tombstones.get(id);
     const n = this.nodes.get(id);
     return t && (!n || t.ts >= n.updated) ? t : undefined;
@@ -230,32 +346,119 @@ class Model {
     return withHidden ? { ...out, hidden: this.isHidden(e.id) } : out;
   }
 
-  /** Everything a snapshot needs to carry on folding exactly where the log left off. */
+  /**
+   * Everything a snapshot needs to carry on folding where the log left off, compact (arrays, and an
+   * attribute's time only where it differs from the node's newest) and lean: a removed node keeps
+   * its id, kind, keys and tombstone (and a handoff node its `session`), but not its other attributes
+   * or its `touches` and `on_branch` edges. Every lineage edge stays, so ancestors and descendants
+   * never change. byKey, aliases and the indexes are rebuilt from the nodes when it is read.
+   */
   toJSON() {
-    return {
-      v: FORMAT,
-      nodes: [...this.nodes.values()],
-      edges: [...this.edges.values()],
-      unlinks: [...this.unlinks],
-      tombstones: [...this.tombstones],
-      byKey: [...this.byKey],
-      conflicts: this.conflicts,
-      counts: this.counts,
-    };
+    const removed = (id) => Boolean(this.tombstoneOf(id));
+    const nodes = [];
+    for (const n of this.nodes.values()) {
+      const gone = removed(n.id);
+      const attrs = gone ? (n.kind === 'handoff' && n.attrs.session !== undefined ? { session: n.attrs.session } : {}) : n.attrs;
+      /** @type {Record<string, string>} */
+      const ats = {};
+      for (const k of Object.keys(attrs)) if (n.attrTs[k] !== undefined && n.attrTs[k] !== n.updated) ats[k] = n.attrTs[k];
+      const row = [n.id, n.kind, n.keys, attrs, ats, n.by, n.ts, n.updated];
+      if (n.aliases?.length) row.push(n.aliases);
+      nodes.push(row);
+    }
+    const edges = [];
+    const left = new Set();
+    for (const e of this.edges.values()) {
+      if (DETAIL.has(e.type) && (removed(e.from) || removed(e.to))) {
+        left.add(e.id);
+        continue;
+      }
+      edges.push([e.id, e.from, e.to, e.type, e.by, e.confidence, e.ts, e.user ? 1 : 0]);
+    }
+    const unlinks = [...this.unlinks].filter(([id]) => !left.has(id)).map(([id, u]) => [id, u.ts, u.by, u.user ? 1 : 0]);
+    // A tombstone a newer write undid can never count again (a node's newest time only grows).
+    const tombstones = [...this.tombstones].filter(([id, t]) => !this.nodes.has(id) || t.ts >= /** @type {any} */ (this.nodes.get(id)).updated).map(([id, t]) => [id, t.reason, t.by, t.ts]);
+    return { v: STATE_FORMAT, nodes, edges, unlinks, tombstones, conflicts: this.conflicts, counts: this.counts };
   }
 
-  /** @returns {Model} */
+  /**
+   * Leave out of this model what toJSON() leaves out of a snapshot, so a process that wrote one
+   * holds exactly what a new reader of it gets.
+   */
+  compact() {
+    for (const n of this.nodes.values()) {
+      if (!this.tombstoneOf(n.id)) continue;
+      const keep = n.kind === 'handoff' && n.attrs.session !== undefined ? ['session'] : [];
+      n.attrs = Object.fromEntries(keep.map((k) => [k, n.attrs[k]]));
+      n.attrTs = Object.fromEntries(keep.filter((k) => n.attrTs[k] !== undefined).map((k) => [k, n.attrTs[k]]));
+    }
+    for (const e of [...this.edges.values()]) {
+      if (!DETAIL.has(e.type) || !(this.tombstoneOf(e.from) || this.tombstoneOf(e.to))) continue;
+      this.edges.delete(e.id);
+      this.unlinks.delete(e.id);
+    }
+    for (const [id, t] of [...this.tombstones]) {
+      const n = this.nodes.get(id);
+      if (n && t.ts < n.updated) this.tombstones.delete(id);
+    }
+    this.derive(); // the indexes, as a reader of the snapshot builds them
+  }
+
+  /**
+   * A state toJSON() wrote, or T1's (format 1: full objects, one handoff node per version), which
+   * is turned back into records and folded, so it gets the same shape a replay of its log would.
+   * @returns {Model}
+   */
   static fromJSON(json) {
-    if (!isPlain(json) || json.v !== FORMAT) throw new Error('not a graph state this version can read');
+    if (isPlain(json) && json.v === 1) return Model.fromLegacy(json);
+    if (!isPlain(json) || json.v !== STATE_FORMAT) throw new Error('not a graph state this version can read');
     const m = new Model();
-    m.nodes = new Map(json.nodes.map((n) => [n.id, n]));
-    m.edges = new Map(json.edges.map((e) => [e.id, e]));
-    m.unlinks = new Map(json.unlinks);
-    m.tombstones = new Map(json.tombstones);
-    m.byKey = new Map(json.byKey);
+    for (const [id, kind, keys, attrs, ats, by, ts, updated, aliases] of json.nodes) {
+      /** @type {Record<string, string>} */
+      const attrTs = {};
+      for (const k of Object.keys(attrs)) attrTs[k] = ats[k] ?? updated;
+      m.nodes.set(id, { id, kind, keys, attrs, attrTs, by, ts, updated, ...(aliases ? { aliases } : {}) });
+      for (const key of keys) m.byKey.set(key, id);
+    }
+    for (const [id, from, to, type, by, confidence, ts, user] of json.edges) m.edges.set(id, { id, from, to, type, by, confidence, ts, user: Boolean(user) });
+    m.unlinks = new Map(json.unlinks.map(([id, ts, by, user]) => [id, { ts, by, user: Boolean(user) }]));
+    m.tombstones = new Map(json.tombstones.map(([id, reason, by, ts]) => [id, { reason, by, ts }]));
     m.conflicts = json.conflicts;
     m.counts = json.counts;
     m.derive();
+    return m;
+  }
+
+  /** T1's state: each node, edge, unlink and tombstone as the records that make it, folded in order. */
+  static fromLegacy(json) {
+    const m = new Model();
+    for (const n of json.nodes) {
+      const attrTs = n.attrTs || {};
+      // One record per distinct time its attributes were written, the first with its first key.
+      const times = [...new Set([n.ts, ...Object.keys(n.attrs).map((k) => attrTs[k] || n.updated)])].sort();
+      times.forEach((ts, i) => {
+        const attrs = Object.fromEntries(Object.entries(n.attrs).filter(([k]) => (attrTs[k] || n.updated) === ts));
+        m.apply({ v: FORMAT, op: 'node', id: n.id, kind: n.kind, ...(i === 0 && n.keys[0] ? { key: n.keys[0] } : {}), ...(i === 0 && n.keys.length > 1 ? { keys: n.keys.slice(1) } : {}), attrs, by: i === 0 ? n.by : 'auto', ts });
+      });
+      if (n.updated > times[times.length - 1]) m.apply({ v: FORMAT, op: 'node', id: n.id, kind: n.kind, attrs: {}, by: 'auto', ts: n.updated });
+    }
+    for (const e of json.edges) {
+      if (e.user && e.by !== 'user') m.apply({ v: FORMAT, op: 'edge', id: e.id, from: e.from, to: e.to, type: e.type, by: 'user', confidence: e.confidence, ts: e.ts });
+      m.apply({ v: FORMAT, op: 'edge', id: e.id, from: e.from, to: e.to, type: e.type, by: e.by, confidence: e.confidence, ts: e.ts });
+    }
+    for (const [edge, u] of json.unlinks) {
+      if (u.user && u.by !== 'user') m.apply({ v: FORMAT, op: 'unlink', edge, by: 'user', ts: u.ts });
+      m.apply({ v: FORMAT, op: 'unlink', edge, by: u.by, ts: u.ts });
+    }
+    // Only tombstones still in force: in the log, a newer write that undid one came after it, but
+    // here every node is written first, so an undone one would take a version off for good.
+    const updated = new Map(json.nodes.map((n) => [n.id, n.updated]));
+    for (const [id, t] of json.tombstones) {
+      if (updated.has(id) && t.ts < updated.get(id)) continue;
+      m.apply({ v: FORMAT, op: 'tombstone', id, reason: t.reason, by: t.by, ts: t.ts });
+    }
+    m.conflicts = [...(json.conflicts || []), ...m.conflicts.filter((c) => !(json.conflicts || []).some((d) => d.id === c.id && d.reason === c.reason))];
+    m.counts = { ...json.counts };
     return m;
   }
 
@@ -263,12 +466,18 @@ class Model {
 
   /** @returns {Node | undefined} */
   getNode(id) {
-    return this.view(this.nodes.get(id));
+    return this.view(this.nodes.get(this.resolve(id)));
   }
 
-  /** The node a key names: "claude:<id>", "plan:<id>", "branch:main", ... */
+  /** The node a key names: "claude:<id>", "plan:<id>", "branch:main", "handoff:<any version's file>"... */
   findByKey(key) {
-    return this.view(this.nodes.get(this.byKey.get(key) || key));
+    return this.view(this.nodes.get(this.resolve(this.byKey.get(key) || key)));
+  }
+
+  /** A session's handoff node (by the session's tag). @returns {Node | undefined} */
+  handoffOf(session) {
+    const id = this.handoffs.get(this.resolve(session));
+    return id ? this.view(this.nodes.get(id)) : undefined;
   }
 
   /**
@@ -289,7 +498,7 @@ class Model {
     }
     const full = [...(this.byPrefix.get(`${provider}:${prefix}`) || [])]
       .map((nid) => this.nodes.get(nid))
-      .filter((n) => n && !n.attrs.partialId && n.attrs.sessionId.startsWith(prefix) && n.attrs.sessionId !== prefix);
+      .filter((n) => n && !n.attrs.partialId && typeof n.attrs.sessionId === 'string' && n.attrs.sessionId.startsWith(prefix) && n.attrs.sessionId !== prefix);
     return this.view(full.sort((a, b) => newest(b).localeCompare(newest(a)))[0]);
   }
 
@@ -315,6 +524,7 @@ class Model {
    * @returns {{edge: Edge, direction: 'out' | 'in'}[]}
    */
   edgesAt(id, { types, direction = 'both', includeHidden = false } = {}) {
+    id = this.resolve(id);
     const out = [];
     const seen = new Set();
     for (const dir of /** @type {('out' | 'in')[]} */ (['out', 'in'])) {
@@ -338,6 +548,7 @@ class Model {
    * @returns {{edge: Edge, node: Node, direction: 'out' | 'in'}[]}
    */
   neighbors(id, opts = {}) {
+    id = this.resolve(id);
     const out = [];
     for (const { edge, direction } of this.edgesAt(id, opts)) {
       const node = this.getNode(edge.from === id ? edge.to : edge.from); // a root edge leads back to the node itself
@@ -355,6 +566,7 @@ class Model {
    * @returns {{node: Node, depth: number, edge: Edge}[]}
    */
   walk(id, way, { depth = 10, types = /** @type {EdgeType[]} */ (LINEAGE) } = {}) {
+    id = this.resolve(id);
     const out = [];
     const seen = new Set([id]);
     let level = [id];
@@ -388,6 +600,7 @@ class Model {
    * @returns {{node: Node, score: number, reasons: string[]}[]}
    */
   related(id, { limit = 5 } = {}) {
+    id = this.resolve(id);
     if (!this.nodes.has(id)) return [];
     /** @type {Map<string, {task: boolean, branch: boolean, files: number, fileScore: number}>} */
     const found = new Map();
@@ -449,4 +662,4 @@ class Model {
   }
 }
 
-module.exports = { Model, KINDS, EDGE_TYPES, BY, TAGGED, LINEAGE, FORMAT, edgeId, rank, check };
+module.exports = { Model, KINDS, EDGE_TYPES, BY, TAGGED, LINEAGE, FORMAT, STATE_FORMAT, MAX_VERSIONS, edgeId, rank, check };

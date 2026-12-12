@@ -66,7 +66,7 @@ const MAX_ROUNDS = 4;
  * @property {{branches: number, handoffs: number, names: string[]}} archived
  * @property {{files: number, freed: number}} compressed
  * @property {{files: number, freed: number, expired: number, overLimit: number, overSize: number}} deleted
- * @property {number} tombstoned  handoffs newly marked removed in the lineage graph
+ * @property {number} tombstoned  deleted handoffs newly taken off their session's handoff node in the lineage graph
  * @property {number} freed       bytes: estimated for a dry run, measured otherwise
  * @property {number} sizeBefore
  * @property {number} sizeAfter
@@ -81,7 +81,6 @@ const handoffsOf = (cwd) => path.join(storeDir(cwd), 'handoffs');
 /** The storage settings, clamped to safe ranges whoever built the config. */
 const storageConfig = (config) => normalizeConfig({ storage: config?.storage }).storage;
 const mb = (bytes) => `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`;
-const iso = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined);
 
 /** What survives between runs: when the last one started, and whether the size limit was already warned about. */
 const readState = (cwd) => readJson(stateFile(cwd), {});
@@ -302,18 +301,28 @@ function tally(report, action, freed) {
 // ---- carrying out -----------------------------------------------------------------------------
 
 /**
- * Mark handoffs removed in the lineage graph. A handoff the graph doesn't know yet gets its node
- * first, so every removed handoff has a tombstone.
+ * Take deleted handoffs off their session's handoff node in the lineage graph (its `versions` and
+ * keys; see GraphStore.removeVersions), in one batch, one record per node and reason. A handoff the
+ * graph never recorded has nothing to take off. Archived handoffs still exist, so they stay listed.
  * @param {import('./graph/store').GraphStore} graph
- * @returns {number} how many were newly marked
+ * @param {{key: string, reason: string}[]} removed  each handoff's `handoff:<file>` key
+ * @returns {number} how many were taken off
  */
-function tombstone(graph, items, reason) {
-  let n = 0;
-  for (const item of items) {
-    const key = graphKey(item);
-    const node = graph.findByKey(key) || graph.addNode({ kind: 'handoff', key, attrs: { file: key.slice('handoff:'.length), at: iso(item.at) }, by: 'auto' });
-    if (graph.tombstone(node.id, { reason, by: 'auto' })) n++;
+function forget(graph, removed) {
+  if (!removed.length) return 0;
+  /** @type {Map<string, {id: string, reason: string, files: string[]}>} */
+  const groups = new Map();
+  for (const { key, reason } of removed) {
+    const node = graph.findByKey(key);
+    if (!node || node.kind !== 'handoff') continue;
+    const g = groups.get(`${node.id}\n${reason}`) || { id: node.id, reason, files: [] };
+    g.files.push(key.slice('handoff:'.length));
+    groups.set(`${node.id}\n${reason}`, g);
   }
+  let n = 0;
+  graph.batch(() => {
+    for (const g of groups.values()) n += graph.removeVersions(g.id, g.files, { reason: g.reason, by: 'auto' });
+  });
   return n;
 }
 
@@ -338,6 +347,8 @@ function deleteVersion(item) {
  */
 function apply(cwd, actions, report, graph) {
   const handoffs = handoffsOf(cwd);
+  /** Deleted handoffs, for the graph once everything else is done. @type {{key: string, reason: string}[]} */
+  const removed = [];
   const destructive = actions.some((a) => a.kind !== 'compress');
   if (!graph && destructive) report.errors.push('The lineage graph could not be opened, so nothing was deleted or archived. Compression still ran.');
   /** Versions to delete from archives, grouped so each archive is rewritten once. @type {Map<string, Extract<Action, {kind: 'delete'}>[]>} */
@@ -363,14 +374,13 @@ function apply(cwd, actions, report, graph) {
       else
         attempt(action.item.name, () => {
           deleteVersion(action.item);
-          report.tombstoned += tombstone(graph, [action.item], `deleted: ${action.reason}`);
+          removed.push({ key: graphKey(action.item), reason: `deleted: ${action.reason}` });
           tally(report, action, action.item.size);
         });
     } else {
       attempt(action.slug, () => {
         const done = archive(handoffs, action);
         if (!done.items.length) return;
-        report.tombstoned += tombstone(graph, done.items, `archived: handoffs/${pack.ARCHIVE_DIR}/${action.slug}${pack.ARCHIVE_EXT}`);
         tally(report, { ...action, items: done.items }, 0);
       });
     }
@@ -381,11 +391,15 @@ function apply(cwd, actions, report, graph) {
       for (const a of list) if (a.item.latest) throw new Error(`Refusing to delete a session's latest handoff: ${a.item.name}`);
       pack.removeFromArchive(file, new Set(list.map((a) => /** @type {{name: string}} */ (pack.splitArchived(a.item.file)).name)));
       for (const a of list) {
-        report.tombstoned += tombstone(graph, [a.item], `deleted: ${a.reason}`);
+        removed.push({ key: graphKey(a.item), reason: `deleted: ${a.reason}` });
         tally(report, a, a.item.size);
       }
     });
   }
+  // If this fails, the files are gone but still listed: the next cleanup's forgetMissing takes them off.
+  attempt('lineage graph', () => {
+    report.tombstoned += forget(graph, removed);
+  });
 }
 
 /**
@@ -415,20 +429,24 @@ function archive(handoffs, { slug, items }) {
 }
 
 /**
- * Mark handoffs the graph still lists as removed when their file is gone: deleted by the version
- * limit when saving, or by an older CarryContext.
+ * Take handoffs the graph still lists off their node when their file is gone in every form:
+ * deleted by the version limit when saving, by an older CarryContext, or by a cleanup that stopped
+ * before it reached the graph. A node whose latest handoff is gone is removed (tombstoned).
  * @returns {number}
  */
-function tombstoneMissing(cwd, graph) {
+function forgetMissing(cwd, graph) {
   const store = storeDir(cwd);
   const m = graph.model;
-  let n = 0;
+  /** @type {{key: string, reason: string}[]} */
+  const removed = [];
   for (const node of m.nodes.values()) {
-    const file = node.kind === 'handoff' ? node.attrs.file : '';
-    if (typeof file !== 'string' || !file.startsWith('handoffs/') || m.tombstoneOf(node.id) || exists(store, file)) continue;
-    if (graph.tombstone(node.id, { reason: 'deleted: removed before the storage tiers (version limit)', by: 'auto' })) n++;
+    if (node.kind !== 'handoff' || m.tombstoneOf(node.id)) continue;
+    const files = new Set([...(Array.isArray(node.attrs.versions) ? node.attrs.versions.map((v) => v?.file) : []), node.attrs.file]);
+    for (const file of files) {
+      if (typeof file === 'string' && file.startsWith('handoffs/') && !exists(store, file)) removed.push({ key: keys.handoff(file), reason: 'deleted: removed before the storage tiers (version limit)' });
+    }
   }
-  return n;
+  return forget(graph, removed);
 }
 
 /** Whether a handoff (a path relative to the store) exists in any form. */
@@ -547,7 +565,7 @@ function cleanup(cwd, config, opts = {}) {
       if (next >= total) break;
       total = next;
     }
-    if (graph) report.tombstoned += tombstoneMissing(cwd, graph);
+    if (graph) report.tombstoned += forgetMissing(cwd, graph);
 
     report.sizeAfter = dirSize(store);
     report.freed = Math.max(0, report.sizeBefore - report.sizeAfter);
@@ -577,7 +595,8 @@ function afterSave(cwd, config, opts = {}) {
 }
 
 /**
- * Mark handoff files that were deleted (by the version limit when saving) as removed in the graph.
+ * Take handoff files that were deleted (by the version limit when saving) off their session's
+ * handoff node in the graph. Nothing is tombstoned: the session's node and its latest stay.
  * @param {string} cwd
  * @param {string[]} files  absolute paths of .md files
  * @param {string} reason
@@ -587,15 +606,12 @@ function forgetHandoffs(cwd, files, reason) {
   try {
     const graph = openGraph(cwd);
     const store = storeDir(cwd);
-    let n = 0;
-    for (const file of files) {
-      const key = keys.handoff(rel(store, file.endsWith('.gz') ? file.slice(0, -3) : file));
-      const node = graph.findByKey(key);
-      if (node && graph.tombstone(node.id, { reason: `deleted: ${reason}`, by: 'auto' })) n++;
-    }
-    return n;
+    return forget(
+      graph,
+      files.map((file) => ({ key: keys.handoff(rel(store, file.endsWith('.gz') ? file.slice(0, -3) : file)), reason: `deleted: ${reason}` })),
+    );
   } catch {
-    return 0; // the next cleanup marks them (tombstoneMissing)
+    return 0; // the next cleanup takes them off (forgetMissing)
   }
 }
 

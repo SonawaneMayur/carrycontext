@@ -5,8 +5,13 @@
 // Measured (this fixture, default settings): about 35 MB without the graph, 8% of what was saved. That
 // is more than the brief's 15 MB: 16 MB of it is the archives (4,550 latest handoffs and 1,600 earlier
 // versions, 3.6 times smaller as archived), 14 MB is the plain and compressed versions of the last
-// week or two, and 4 MB is the latest handoffs of branches still open. The graph is another 70 MB.
-// Settings that cut deepest (compress after a day, keep a week) still leave 22 MB.
+// week or two, and 4 MB is the latest handoffs of branches still open. Settings that cut deepest
+// (compress after a day, keep a week) still leave 22 MB.
+//
+// The graph (T9): 69.7 MB before, a node per handoff version and a log never shortened. With one
+// handoff node per session, the log rotated into compressed segments and a lean snapshot, the live
+// log and the snapshot are about 6 MB and load in about 30 ms; the segments, kept for audit, about
+// 1.2 MB. The first import of the 50,000 handoffs takes about 2 s (it took about 9).
 //
 // The assumptions are the brief's: 20 sessions a day for a year (5,000 sessions over 250 working
 // days), ten versions each (the handoffLimit), about 9 KB a version. On top of those: a session's
@@ -26,7 +31,10 @@ const { DEFAULTS, normalizeConfig, storeDir } = require('../src/core/config');
 const storage = require('../src/core/storage');
 const pack = require('../src/core/pack');
 const { catalog } = require('../src/core/catalog');
-const { openGraph } = require('../src/core/graph/store');
+const { openGraph, graphDir } = require('../src/core/graph/store');
+const { createJsonlEngine } = require('../src/core/graph/jsonl');
+const { keys } = require('../src/core/graph/tags');
+const { storePath } = require('../src/core/graph/backfill');
 test.after(() => env.cleanup());
 
 const SESSIONS = 5000;
@@ -68,7 +76,7 @@ function build(cwd) {
   return { files, bytes, open };
 }
 
-test('5,000 sessions x 10 versions after a year: the tiers shrink the store, keep every latest handoff, and tombstone every removal', { timeout: 600000 }, () => {
+test('5,000 sessions x 10 versions after a year: the tiers shrink the store, keep every latest handoff, and the graph stays small with its lineage intact', { timeout: 600000 }, () => {
   const cwd = env.project();
   const t0 = Date.now();
   const built = build(cwd);
@@ -82,12 +90,33 @@ test('5,000 sessions x 10 versions after a year: the tiers shrink the store, kee
   const ratio = sample.length / zlib.gzipSync(sample, { level: 9 }).length;
   assert.ok(ratio > 2.2 && ratio < 3.4, `one handoff compresses ${ratio.toFixed(2)}x`);
 
-  const graph = openGraph(cwd); // imports all 50,000
+  const graph = openGraph(cwd); // imports all 50,000, in one batch
   const tGraph = Date.now();
-  const handoffNodes = graph.nodes({ kind: 'handoff' }).length;
-  assert.equal(handoffNodes, SESSIONS * VERSIONS);
+  const importSeconds = (tGraph - tBuilt) / 1000;
+  assert.equal(graph.nodes({ kind: 'handoff' }).length, SESSIONS, 'one handoff node per session');
+  const fileKey = (v) => keys.handoff(storePath(store, v.file)); // plain, compressed or archived, as the graph records it
+  const allVersions = catalog(cwd).flatMap((b) => b.sessions.flatMap((s) => s.versions));
+  assert.equal(allVersions.length, SESSIONS * VERSIONS);
+  assert.ok(allVersions.every((v) => graph.findByKey(fileKey(v))?.kind === 'handoff'), 'findByKey resolves every version file');
   const latestBefore = new Map(catalog(cwd).flatMap((b) => b.sessions.map((s) => [s.key, s.versions[0].at])));
   assert.equal(latestBefore.size, SESSIONS);
+
+  // Lineage across the whole store: each session continues the one before it on its branch, every
+  // 7th forks from a session 30 back, every 50th merges into one 5 back, ten tasks of a plan have
+  // sessions, and every 250th session is removed (so the lean snapshot has something to leave out).
+  const sessions = Array.from({ length: SESSIONS }, (_, i) => graph.findBySession('claude', (0x10000000 + i).toString(16)).id);
+  graph.batch(() => {
+    const plan = graph.addNode({ kind: 'plan', key: 'plan:scale', attrs: { planId: 'scale', title: 'Scale' } });
+    const tasks = Array.from({ length: 10 }, (_, t) => graph.addNode({ kind: 'task', key: `task:scale:T${t}`, attrs: { taskId: `T${t}`, plan: plan.id } }));
+    for (const task of tasks) graph.addEdge({ from: task.id, to: plan.id, type: 'part_of' });
+    sessions.forEach((id, i) => {
+      if (i % PER_BRANCH) graph.addEdge({ from: id, to: sessions[i - 1], type: 'continues', confidence: 0.7 });
+      if (i % 7 === 0 && i >= 30) graph.addEdge({ from: id, to: sessions[i - 30], type: 'forks' });
+      if (i % 50 === 0 && i >= 5) graph.addEdge({ from: sessions[i - 5], to: id, type: 'merges' });
+      if (i % 13 === 0) graph.addEdge({ from: id, to: tasks[i % 10].id, type: 'part_of' });
+    });
+  });
+  sessions.filter((_, i) => i % 250 === 0).forEach((id) => graph.tombstone(id, { reason: 'scale test' }));
 
   const config = normalizeConfig(DEFAULTS);
   const report = storage.cleanup(cwd, config, { now: NOW, finished: (name) => !built.open.has(name) });
@@ -104,36 +133,77 @@ test('5,000 sessions x 10 versions after a year: the tiers shrink the store, kee
   }
   for (const s of [...latestAfter.values()].filter((_, i) => i % 97 === 0)) assert.match(pack.readHandoffText(s) || '', /^<!-- carrycontext:handoff v1 -->/);
 
-  // Every handoff that is gone (deleted or archived) is marked removed; every one that is still plain or compressed is not.
-  const listed = catalog(cwd).flatMap((b) => b.sessions.flatMap((s) => s.versions.filter((v) => !v.archived)));
-  const live = new Set(listed.map((v) => pack.logicalName(v.file)));
-  const archivedVersions = catalog(cwd).flatMap((b) => b.sessions.flatMap((s) => s.versions.filter((v) => v.archived))).length;
-  const nodes = graph.nodes({ kind: 'handoff', includeTombstoned: true });
-  const tombstoned = nodes.filter((n) => n.tombstone);
-  assert.equal(nodes.length, SESSIONS * VERSIONS, 'no node was lost');
-  assert.equal(tombstoned.length, SESSIONS * VERSIONS - live.size, 'one tombstone for each handoff that is no longer a plain or compressed file');
-  assert.ok(tombstoned.every((n) => /^(archived: handoffs\/_archive\/feature__b\d+\.jsonl\.gz|deleted: older than 30 days)$/.test(n.tombstone.reason)));
-  assert.equal(graph.verify().ok, true);
+  // Every version still saved (plain, compressed or archived) resolves to its session's handoff node,
+  // and every deleted one is off it.
+  const remaining = after.flatMap((b) => b.sessions.flatMap((s) => s.versions));
+  const live = remaining.filter((v) => !v.archived).length;
+  const archivedVersions = remaining.length - live;
+  const kept = new Set(remaining.map(fileKey));
+  assert.ok(remaining.every((v) => graph.findByKey(fileKey(v))?.kind === 'handoff'), 'every remaining version resolves');
+  const gone = allVersions.filter((v) => !kept.has(fileKey(v)));
+  assert.equal(gone.length, SESSIONS * VERSIONS - remaining.length);
+  assert.ok(gone.every((v) => !graph.findByKey(fileKey(v))), 'every deleted version is off its node');
+  assert.equal(report.tombstoned, gone.length);
+  assert.equal(graph.nodes({ kind: 'handoff' }).length, SESSIONS, 'no handoff node is removed');
+
+  // Ancestors and descendants of every session: from every record ever written (no snapshot, no
+  // compaction), and from a new reader of the compacted graph (lean snapshot, rotated log).
+  const walks = (m) => sessions.map((id) => JSON.stringify([m.walk(id, 'up', { depth: 100 }).map((x) => x.node.id), m.walk(id, 'down', { depth: 100 }).map((x) => x.node.id)]));
+  const beforeCompaction = walks(graph.engine.replayAll());
+  graph.snapshot();
+  const dir = graphDir(cwd);
+  const readers = [];
+  const loadMs = Math.min(
+    ...[0, 1, 2].map(() => {
+      const start = process.hrtime.bigint();
+      const reader = createJsonlEngine(dir);
+      reader.read();
+      readers.push(reader);
+      return Number(process.hrtime.bigint() - start) / 1e6;
+    }),
+  );
+  const fresh = readers[0].read();
+  assert.equal(readers[0].info().fromSnapshot, true);
+  assert.deepEqual(walks(fresh), beforeCompaction, 'ancestors and descendants are identical for every session');
+  assert.ok(beforeCompaction.some((w) => JSON.parse(w)[0].length > 5), 'and there is real lineage to compare');
+  const deep = graph.verify({ deep: true });
+  assert.deepEqual([deep.ok, deep.snapshot.matches, deep.segments.gaps, deep.segments.damaged], [true, true, [], []]);
 
   const total = storage.dirSize(store);
-  const graphBytes = storage.dirSize(path.join(store, 'graph'));
+  const graphBytes = storage.dirSize(dir);
+  const logBytes = fs.statSync(path.join(dir, 'graph.jsonl')).size;
+  const snapshotBytes = fs.statSync(path.join(dir, 'graph.snapshot.json')).size;
+  const segmentFiles = fs.readdirSync(path.join(dir, 'segments')).filter((f) => f.endsWith('.jsonl.gz'));
+  const segmentBytes = segmentFiles.reduce((n, f) => n + fs.statSync(path.join(dir, 'segments', f)).size, 0);
   const use = storage.storageUse(cwd, config, { now: NOW, finished: () => true });
   const withoutGraph = total - graphBytes;
   const figures = {
     asSavedMB: +(built.bytes / MB).toFixed(1),
-    handoffs: { archived: archivedVersions, plainOrCompressed: live.size, removed: tombstoned.length },
+    handoffs: { archived: archivedVersions, plainOrCompressed: live, removed: gone.length },
     afterMB: +(total / MB).toFixed(2),
     graphMB: +(graphBytes / MB).toFixed(2),
     withoutGraphMB: +(withoutGraph / MB).toFixed(2),
     breakdownMB: Object.fromEntries(Object.entries(use.bytes).map(([k, v]) => [k, +(v / MB).toFixed(2)])),
     archiveFilesMB: +(sumFiles(path.join(store, 'handoffs', '_archive'), (n) => n.endsWith('.jsonl.gz')) / MB).toFixed(2),
     archiveIndexesMB: +(sumFiles(path.join(store, 'handoffs', '_archive'), (n) => n.endsWith('.index.json.gz')) / MB).toFixed(2),
-    graphLogMB: +(fs.statSync(path.join(store, 'graph', 'graph.jsonl')).size / MB).toFixed(2),
-    graphSnapshotMB: +(fs.statSync(path.join(store, 'graph', 'graph.snapshot.json')).size / MB).toFixed(2),
+    graphLogMB: +(logBytes / MB).toFixed(2),
+    graphSnapshotMB: +(snapshotBytes / MB).toFixed(2),
+    graphLiveMB: +((logBytes + snapshotBytes) / MB).toFixed(2),
+    graphSegments: { files: segmentFiles.length, MB: +(segmentBytes / MB).toFixed(2), records: deep.records },
+    graphNodes: deep.nodes,
+    graphEdges: deep.edges,
+    graphLoadMs: +loadMs.toFixed(1),
     counts: use.counts,
-    seconds: { build: (tBuilt - t0) / 1000, graphImport: (tGraph - tBuilt) / 1000, cleanup: (tClean - tGraph) / 1000 },
+    seconds: { build: (tBuilt - t0) / 1000, graphImport: importSeconds, cleanup: (tClean - tGraph) / 1000 },
   };
   console.log(`# storage at scale: ${JSON.stringify(figures)}`);
+
+  // The graph: at most 10 MB for the live log and the snapshot, loading in under 300 ms (best of
+  // three, see graph.test.js), and imported in well under the 9 s it took (about 2 s measured; the
+  // bound leaves room for a slower machine running other tests at the same time).
+  assert.ok(logBytes + snapshotBytes <= 10 * MB, `graph ${((logBytes + snapshotBytes) / MB).toFixed(2)} MB`);
+  assert.ok(loadMs < 300, `loading took ${loadMs} ms`);
+  assert.ok(importSeconds < 6, `the first import took ${importSeconds} s`);
 
   // A small fraction of what was saved (not as small as 15 MB; see above), and a second cleanup finds nothing to do.
   assert.ok(withoutGraph < built.bytes * 0.1, `${(withoutGraph / MB).toFixed(1)} MB of ${(built.bytes / MB).toFixed(0)} MB`);

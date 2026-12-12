@@ -11,6 +11,7 @@ const env = sandbox();
 const { LineageView, renderHtml, buildGraphData, matchesFilter, handoffFor, sessionLinks, resolveFocus, defaultFocus } = require('../src/lineageView');
 const { openGraph } = require('../src/core/graph/store');
 const pack = require('../src/core/pack');
+const { recordHandoff } = require('../src/core/graph/lineage');
 test.after(() => env.cleanup());
 
 const T0 = Date.parse('2026-12-01T00:00:00Z');
@@ -335,6 +336,27 @@ test('Open handoff finds a handoff the storage tiers compressed or archived, and
   for (const bad of ['handoffs/feature__x/not-there.md', 'handoffs/../../README.md', '../outside.md', '/etc/passwd.md', 'handoffs/x.txt', '', undefined]) {
     assert.equal(pack.findHandoff(store, bad), null, String(bad));
   }
+});
+
+test('Open handoff walks a session\'s versions newest first, to the newest one still saved in any form', () => {
+  const { cwd, graph, ids } = project();
+  const dir = path.join(cwd, '.carrycontext', 'handoffs', 'main');
+  fs.mkdirSync(dir, { recursive: true });
+  const files = [1, 2, 3].map((n) => path.join(dir, `claude-walk--v${n}.md`));
+  for (const f of files) {
+    fs.writeFileSync(f, '# v');
+    recordHandoff(graph, { cwd, file: f, sessions: [ids[1]] });
+  }
+  const node = graph.handoffOf(ids[1]);
+  assert.deepEqual(node.attrs.versions.map((v) => path.basename(v.file)), ['claude-walk--v3.md', 'claude-walk--v2.md', 'claude-walk--v1.md'], 'one node, its versions newest first');
+  assert.equal(handoffFor(graph, cwd, ids[1]).file, files[2]);
+  fs.rmSync(files[2]);
+  assert.equal(handoffFor(graph, cwd, ids[1]).file, files[1], 'the latest is gone: the version before it');
+  pack.compressHandoff(files[1]);
+  assert.equal(handoffFor(graph, cwd, ids[1]).file, `${files[1]}.gz`, 'compressed');
+  fs.rmSync(`${files[1]}.gz`);
+  fs.rmSync(files[0]);
+  assert.deepEqual(handoffFor(graph, cwd, ids[1]), { file: '', missing: true });
 });
 
 test('a handoff node that names a file outside the store is never opened', async () => {

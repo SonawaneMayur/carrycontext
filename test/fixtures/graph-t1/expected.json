@@ -1,0 +1,213 @@
+{
+ "writtenBy": "CarryContext main at 2c0ef8b (T1 graph, T7 tiers)",
+ "verify": {
+  "ok": true,
+  "nodes": 25,
+  "edges": 30,
+  "tombstoned": 7
+ },
+ "sessions": {
+  "cc-w80esn": {
+   "sessionId": "bbbb2222",
+   "ancestors": [
+    "cc-f5rf2b",
+    "cc-7zzy3v",
+    "cc-akyxfn"
+   ],
+   "descendants": [
+    "cc-j9qeq4",
+    "cc-fhn61r",
+    "cc-mhg5zk"
+   ]
+  },
+  "cc-f5rf2b": {
+   "sessionId": "aaaa1111",
+   "ancestors": [
+    "cc-7zzy3v",
+    "cc-akyxfn"
+   ],
+   "descendants": [
+    "cc-w80esn",
+    "cc-j9qeq4",
+    "cc-fhn61r",
+    "cc-mhg5zk"
+   ]
+  },
+  "cc-j9qeq4": {
+   "sessionId": "cccc3333",
+   "ancestors": [
+    "cc-w80esn",
+    "cc-f5rf2b",
+    "cc-7zzy3v",
+    "cc-akyxfn"
+   ],
+   "descendants": []
+  },
+  "cc-fhn61r": {
+   "sessionId": "ffff6666",
+   "ancestors": [
+    "cc-w80esn",
+    "cc-f5rf2b",
+    "cc-7zzy3v",
+    "cc-akyxfn"
+   ],
+   "descendants": [
+    "cc-mhg5zk"
+   ]
+  },
+  "cc-mhg5zk": {
+   "sessionId": "eeee5555",
+   "ancestors": [
+    "cc-fhn61r",
+    "cc-w80esn",
+    "cc-f5rf2b",
+    "cc-7zzy3v",
+    "cc-akyxfn"
+   ],
+   "descendants": []
+  }
+ },
+ "handoffs": [
+  {
+   "id": "cc-2qv8wd",
+   "file": "handoffs/main/claude-checkout--step-2.md",
+   "session": "cc-w80esn",
+   "sessions": [
+    "cc-w80esn"
+   ],
+   "exists": true,
+   "tombstone": null
+  },
+  {
+   "id": "cc-zb1f0y",
+   "file": "handoffs/main/claude-checkout--step-1.md",
+   "session": "cc-w80esn",
+   "sessions": [
+    "cc-w80esn"
+   ],
+   "exists": true,
+   "tombstone": null
+  },
+  {
+   "id": "cc-vxys9p",
+   "file": "handoffs/main/claude-payments--step-4.md",
+   "session": "cc-f5rf2b",
+   "sessions": [
+    "cc-f5rf2b"
+   ],
+   "exists": true,
+   "tombstone": null
+  },
+  {
+   "id": "cc-f1eeek",
+   "file": "handoffs/main/claude-payments--step-3.md",
+   "session": "cc-f5rf2b",
+   "sessions": [
+    "cc-f5rf2b"
+   ],
+   "exists": true,
+   "tombstone": null
+  },
+  {
+   "id": "cc-2rnfj3",
+   "file": "handoffs/main/claude-payments--step-2.md",
+   "session": "cc-f5rf2b",
+   "sessions": [
+    "cc-f5rf2b"
+   ],
+   "exists": false,
+   "tombstone": "deleted: older than 30 days"
+  },
+  {
+   "id": "cc-47s1q4",
+   "file": "handoffs/main/claude-payments--step-1.md",
+   "session": "cc-f5rf2b",
+   "sessions": [
+    "cc-f5rf2b"
+   ],
+   "exists": false,
+   "tombstone": "deleted: older than 30 days"
+  },
+  {
+   "id": "cc-a1qv55",
+   "file": "handoffs/main/claude-spike--step-1.md",
+   "session": "cc-j9qeq4",
+   "sessions": [
+    "cc-j9qeq4"
+   ],
+   "exists": true,
+   "tombstone": null
+  },
+  {
+   "id": "cc-fpz46m",
+   "file": "handoffs/feature__done/claude-importer--step-3.md",
+   "session": "cc-fhn61r",
+   "sessions": [
+    "cc-fhn61r"
+   ],
+   "exists": true,
+   "tombstone": "archived: handoffs/_archive/feature__done.jsonl.gz"
+  },
+  {
+   "id": "cc-4fdsre",
+   "file": "handoffs/feature__done/claude-importer--step-2.md",
+   "session": "cc-fhn61r",
+   "sessions": [
+    "cc-fhn61r"
+   ],
+   "exists": true,
+   "tombstone": "archived: handoffs/_archive/feature__done.jsonl.gz"
+  },
+  {
+   "id": "cc-07f06b",
+   "file": "handoffs/feature__done/claude-importer--step-1.md",
+   "session": "cc-fhn61r",
+   "sessions": [
+    "cc-fhn61r"
+   ],
+   "exists": true,
+   "tombstone": "archived: handoffs/_archive/feature__done.jsonl.gz"
+  },
+  {
+   "id": "cc-s3swwn",
+   "file": "handoffs/feature__done/claude-importer-tests--step-1.md",
+   "session": "cc-mhg5zk",
+   "sessions": [
+    "cc-mhg5zk"
+   ],
+   "exists": true,
+   "tombstone": "archived: handoffs/_archive/feature__done.jsonl.gz"
+  },
+  {
+   "id": "cc-pbk1mw",
+   "file": "handoffs/main/claude-payments--step-5.md",
+   "session": "cc-f5rf2b",
+   "sessions": [
+    "cc-f5rf2b"
+   ],
+   "exists": true,
+   "tombstone": null
+  },
+  {
+   "id": "cc-a6d1fx",
+   "file": "handoffs/main/claude-payments-checkout--both.md",
+   "session": "cc-f5rf2b",
+   "sessions": [
+    "cc-f5rf2b",
+    "cc-w80esn"
+   ],
+   "exists": true,
+   "tombstone": null
+  },
+  {
+   "id": "cc-f8k6jh",
+   "file": "handoffs/main/claude-checkout--step-3.md",
+   "session": "cc-w80esn",
+   "sessions": [
+    "cc-w80esn"
+   ],
+   "exists": true,
+   "tombstone": null
+  }
+ ]
+}

@@ -9,7 +9,7 @@
 // Nothing in here may import 'vscode'.
 const path = require('path');
 const { mainFolder } = require('../git');
-const { storeDir } = require('../config');
+const { storeDir, DEFAULTS } = require('../config');
 const { rel } = require('../util');
 const { TAG_SOURCE, headerTag, keys } = require('./tags');
 const { rank } = require('./model');
@@ -38,6 +38,8 @@ const MAX_FILES = 50;
 const MAX_PATH = 500;
 const MAX_CHILDREN = 3;
 const MAX_RELATED = 5;
+/** A handoff node's `versions` list stays this small, so its record stays well under 4 KB. */
+const MAX_VERSIONS_BYTES = 2000;
 
 const RESUME_TAG = new RegExp(`\\bCarryContext tag: (${TAG_SOURCE})(?![0-9a-z])`);
 
@@ -147,14 +149,34 @@ function recordSessions(graph, { cwd, entries }) {
 }
 
 /**
- * Record a saved handoff file and the sessions it was made from (the tagged one first).
- * @param {GraphStore} graph
- * @param {{cwd: string, file: string, sessions: string[]}} opts
+ * A handoff node's version list: newest first, at most `limit` long (the handoffLimit) and at most
+ * MAX_VERSIONS_BYTES of JSON, the newest always kept.
+ * @param {{file: string, at: string}[]} list
+ * @param {number} limit
  */
-function recordHandoff(graph, { cwd, file, sessions }) {
+function fitVersions(list, limit) {
+  const out = list.slice(0, Math.max(1, Math.floor(limit) || 1));
+  while (out.length > 1 && Buffer.byteLength(JSON.stringify(out)) > MAX_VERSIONS_BYTES) out.pop();
+  return out;
+}
+
+/**
+ * Record a saved handoff file and the sessions it was made from (the tagged one first). A session
+ * has one handoff node: each saved version adds its `handoff:<file>` key to it, becomes its
+ * `latest` (and `file` and `at`), and goes first in its `versions`.
+ * @param {GraphStore} graph
+ * @param {{cwd: string, file: string, sessions: string[], limit?: number}} opts  limit: the handoffLimit
+ */
+function recordHandoff(graph, { cwd, file, sessions, limit = DEFAULTS.handoffLimit }) {
   const name = rel(storeDir(cwd), file);
-  const node = graph.addNode({ kind: 'handoff', key: keys.handoff(name), attrs: { file: name, at: new Date().toISOString(), session: sessions[0] }, by: 'auto' });
-  for (const session of sessions) graph.addEdge({ from: node.id, to: session, type: 'handoff_of', by: 'auto' });
+  const at = new Date().toISOString();
+  const key = keys.handoff(name);
+  const session = sessions[0];
+  const known = session ? graph.handoffOf(session) : graph.findByKey(key);
+  const latest = { file: name, at };
+  const versions = fitVersions([latest, ...(Array.isArray(known?.attrs.versions) ? known.attrs.versions : []).filter((v) => v?.file !== name)], limit);
+  const node = graph.addNode({ kind: 'handoff', key, id: known?.id, attrs: { file: name, at, session, latest, versions }, by: 'auto' });
+  for (const s of sessions) graph.addEdge({ from: node.id, to: s, type: 'handoff_of', by: 'auto' });
   return node.id;
 }
 
@@ -212,6 +234,7 @@ module.exports = {
   tasksOn,
   recordSessions,
   recordHandoff,
+  fitVersions,
   lineageOf,
   renderLineage,
 };

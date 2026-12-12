@@ -3,25 +3,28 @@
 //
 // - every plan in .carrycontext/tasks/*/plan.json: the plan, its tasks (part_of the plan), and the
 //   session the plan was made in (the plan continues it), with the tags the plan already gave them;
-// - every saved handoff: a handoff node per file, the sessions it was made from (handoff_of), their
-//   branches, the files they edited, and what their header says they continue or belong to.
+// - every saved handoff: one handoff node per session, keyed by each of its version files, the
+//   sessions it was made from (handoff_of), their branches, the files they edited, and what their
+//   header says they continue or belong to.
 //
 // Handoffs saved before tags existed name each session by its first 8 characters only, so those
 // sessions are imported as `partialId: true` nodes keyed "<provider>:<8 characters>". When such a
 // session is saved again, its full id is filled in and it keeps its tag (lineage.js).
 //
 // Everything is written with fillOnly and every edge is stored once, so running this again (or
-// after newer saves) adds nothing and changes nothing.
+// after newer saves) adds nothing and changes nothing. openGraph runs it as one batch: the records
+// are folded in memory and written at the end, so 50,000 saved handoffs import in a second or two.
 //
 // Nothing in here may import 'vscode'.
 const fs = require('fs');
 const path = require('path');
-const { storeDir } = require('../config');
-const { readJson, readText, rel } = require('../util');
+const { storeDir, loadConfig, DEFAULTS } = require('../config');
+const { readJson, rel } = require('../util');
 const { catalog, MOVED_SESSION } = require('../catalog');
 const { parseSections } = require('../summarize');
+const pack = require('../pack');
 const { keys, isTag } = require('./tags');
-const { linkBranch, linkFiles, tasksOn, BRANCH_TASK_CONFIDENCE } = require('./lineage');
+const { linkBranch, linkFiles, fitVersions, BRANCH_TASK_CONFIDENCE } = require('./lineage');
 
 /** @typedef {import('./store').GraphStore} GraphStore */
 /** @typedef {import('../catalog').Session} Session */
@@ -123,9 +126,29 @@ function editedFiles(doc) {
     .filter((f) => f && !/^[~/\\]/.test(f) && !/^[A-Za-z]:/.test(f) && !f.split('/').includes('..') && !f.includes('[REDACTED'));
 }
 
+/**
+ * A handoff's path in the store as the graph records it ("handoffs/<branch folder>/<name>.md"),
+ * whatever form it has now: plain, compressed (.md.gz) or in its branch's archive.
+ */
+function storePath(store, file) {
+  const archived = pack.splitArchived(file);
+  if (archived) return `handoffs/${path.basename(archived.archive).slice(0, -pack.ARCHIVE_EXT.length)}/${archived.name}`;
+  const name = rel(store, file);
+  return name.endsWith('.md.gz') ? name.slice(0, -3) : name;
+}
+
 /** Every saved handoff, grouped by session across branches. */
 function importHandoffs(graph, cwd) {
   const store = storeDir(cwd);
+  let limit = DEFAULTS.handoffLimit;
+  try {
+    limit = Number(loadConfig(cwd).handoffLimit) || limit;
+  } catch {
+    // the default
+  }
+  // Tasks by branch, looked up once rather than once per session.
+  const tasks = graph.nodes({ kind: 'task' }).filter((t) => t.attrs.status !== 'superseded');
+  const tasksOn = (branches) => tasks.filter((t) => branches.includes(t.attrs.branch));
   /** @type {Map<string, {s: Session, branch: string, branches: string[], first: number, last: number, versions: {file: string, at: number}[]}>} */
   const sessions = new Map();
   for (const branch of catalog(cwd)) {
@@ -167,21 +190,32 @@ function importHandoffs(graph, cwd) {
     );
     for (const node of nodes) {
       for (const b of branches) linkBranch(graph, node.id, b, by);
-      for (const task of tasksOn(graph, branches)) graph.addEdge({ from: node.id, to: task.id, type: 'part_of', by: 'auto', confidence: BRANCH_TASK_CONFIDENCE });
+      for (const task of tasksOn(branches)) graph.addEdge({ from: node.id, to: task.id, type: 'part_of', by: 'auto', confidence: BRANCH_TASK_CONFIDENCE });
     }
     // Which of several merged sessions edited a file can't be told, so files are only linked for one.
-    if (nodes.length === 1) linkFiles(graph, nodes[0].id, editedFiles(readText(s.file) || ''), by);
+    if (nodes.length === 1) linkFiles(graph, nodes[0].id, editedFiles(pack.readHandoffText(s) || ''), by);
     if (nodes[0] && s.parent) later.push({ from: nodes[0].id, to: s.parent, kind: 'session', type: 'continues' });
     if (nodes[0] && s.task) later.push({ from: nodes[0].id, to: s.task, kind: 'task', type: 'part_of' });
-    for (const v of versions) {
-      const name = rel(store, v.file);
-      const handoff = graph.addNode({ kind: 'handoff', key: keys.handoff(name), attrs: { file: name, at: iso(v.at), session: nodes[0]?.id }, by, fillOnly: true });
-      for (const node of nodes) graph.addEdge({ from: handoff.id, to: node.id, type: 'handoff_of', by });
-    }
+    if (!versions.length) continue;
+    // One handoff node for the session, under the tag of its oldest version (the first one saved),
+    // answering to every version's key, listing the newest.
+    const saved = [...new Map(versions.map((v) => [storePath(store, v.file), v.at])).entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    const list = saved.map(([file, at]) => ({ file, at: iso(at) || '' }));
+    const known = nodes[0] ? graph.handoffOf(nodes[0].id) : undefined;
+    const handoff = graph.addNode({
+      kind: 'handoff',
+      key: keys.handoff(saved[saved.length - 1][0]),
+      keys: saved.map(([file]) => keys.handoff(file)),
+      id: known?.id,
+      attrs: { file: list[0].file, at: list[0].at || undefined, session: nodes[0]?.id, latest: list[0], versions: fitVersions(list, limit) },
+      by,
+      fillOnly: true,
+    });
+    for (const node of nodes) graph.addEdge({ from: handoff.id, to: node.id, type: 'handoff_of', by });
   }
   for (const { from, to, kind, type } of later) {
     if (graph.getNode(to)?.kind === kind && from !== to) graph.addEdge({ from, to, type, by });
   }
 }
 
-module.exports = { backfill, importPlans, importPlan, importHandoffs, editedFiles };
+module.exports = { backfill, importPlans, importPlan, importHandoffs, editedFiles, storePath };

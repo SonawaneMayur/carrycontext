@@ -6,7 +6,7 @@ This page is the contract for that graph: tags, record format, storage, API, han
 
 ## Where it lives
 
-`<store>/graph/` holds `graph.jsonl` (the log) and `graph.snapshot.json` (a cache). `<store>` is the main folder's `.carrycontext`, so story folders (git worktrees) share one graph. `graph/` is listed in `.carrycontext/.gitignore`, because the graph holds session titles and file names. Backups include it (`PARTS` in [backup.js](../src/core/backup.js)). Search skips it.
+`<store>/graph/` holds `graph.jsonl` (the live log), `graph.snapshot.json` (the folded graph up to a point in it), `segments/<n>.jsonl.gz` (the older parts of the log, compressed and kept for audit) and, while a process writes, `graph.jsonl.lock`. `<store>` is the main folder's `.carrycontext`, so story folders (git worktrees) share one graph. `graph/` is listed in `.carrycontext/.gitignore`, because the graph holds session titles and file names. Backups include it (`PARTS` in [backup.js](../src/core/backup.js)). Search skips it.
 
 ## Tags
 
@@ -46,7 +46,10 @@ One JSON object per line, under 4 KB with the newline (`MAX_LINE_BYTES`; longer 
 {"v":1,"op":"tombstone","id":"cc-8583p0","reason":"handoff archived","by":"auto","ts":"2026-12-09T11:00:00.000Z"}
 ```
 
-- **`key`** (node records) is the key the node's id was made from. It is written the first time a node gets that key, and left out after that. A node can have two keys: a session imported by 8 characters gets its full id later (see [First open](#first-open-importing-what-exists)).
+- **`key`** (node records) is the key the node's id was made from. It is written the first time a node gets that key, and left out after that. A node can have more than one key: a session imported by 8 characters gets its full id later (see [First open](#first-open-importing-what-exists)), and a handoff node gets every version's key.
+- **`keys`** (node records, optional): more keys for the same node, written in one record (the first import writes a handoff node with all its versions this way). Records stay under 4 KB, so a long list is split over several records.
+- **`drop`** (node records, optional): keys the node no longer answers to (a deleted handoff version's). The record's `reason` says why; nothing reads it but people auditing the log.
+- **`file`** (tombstone records, optional): which version of a handoff node the tombstone is about. See [Handoff nodes](#handoff-nodes).
 - **Edge `id`** is `e-` followed by the first 12 hex characters of `sha256("<from>|<type>|<to>")`. For `related` the two ends are put in order first, so the same pair gives the same edge either way round.
 - **`confidence`** is a number from 0 to 1. Links the user or a prompt made are 1.
 - **`v`:** a record with a higher `v` is skipped and counted as unsupported, so an older CarryContext never misreads a newer format. A line that isn't JSON, or isn't a valid record, is skipped and counted as damaged.
@@ -56,7 +59,7 @@ One JSON object per line, under 4 KB with the newline (`MAX_LINE_BYTES`; longer 
 | Kind | Attributes |
 |---|---|
 | `session` | `provider`, `sessionId` (full, as the adapter's `ref.id`), `partialId?` (true while only 8 characters are known), `title`, `branch` (the last one it ran on), `folder` (relative to the main folder, `.` for the main folder itself), `firstAt`, `lastAt`, `topics[]` |
-| `handoff` | `file` (relative to the store), `at`, `session` (tag of the session it was made from) |
+| `handoff` | One per session. `session` (tag of the session it was made from), `latest` (`{file, at}` of the newest version), `versions` (`[{file, at}]`, newest first, at most `handoffLimit` and about 2 KB), and `file` and `at`, the same as `latest`. Files are relative to the store. Its keys are every saved version's `handoff:<file>`. |
 | `plan` | `planId`, `title`, `status`, `created`, `folder` (`tasks/<folder>`) |
 | `task` | `plan` (tag), `taskId` (`T1`), `title`, `status`, `folder`, `branch`, `model`, `effort`, `needs[]` |
 | `thread` | `name` |
@@ -95,7 +98,19 @@ Replaying the same records in the same order always gives the same graph:
 - **Nodes:** attributes merge, and for each attribute the record with the newest `ts` wins (on a tie, the later line). The node's `by` and `ts` are those of its first record. `updated` is its newest record's time.
 - **Edges:** stored once per id. Its `by`, `confidence` and `ts` come from its newest link record.
 - **Unlink:** hides an edge while the newest unlink is at least as new as the newest link. The lines stay in the log. Linking it again shows it again.
-- **Tombstone:** hides a node from `nodes()` and `related()` while it is at least as new as the node's newest record. The node stays reachable, so lineage through it still connects (`getNode()` returns it with `tombstone` set). A newer write to it brings it back.
+- **Tombstone:** hides a node from `nodes()` and `related()` while it is at least as new as the node's newest record. The node stays reachable, so lineage through it still connects (`getNode()` returns it with `tombstone` set). A newer write to it brings it back. On a handoff node, see below.
+
+### Handoff nodes
+
+A session has **one** handoff node, whatever number of handoffs it saved. Each save (`recordHandoff`) adds the new file's `handoff:<file>` key to it, makes it `latest` (and `file` and `at`), and puts it first in `versions`. The node's id is the tag of the first version saved, so `findByKey("handoff:<any version's file>")` finds it, and so does `getNode()` with the tag of any version a graph from before T9 gave its own node. A compact-all handoff of several sessions belongs to the first session's node and has a `handoff_of` edge to each.
+
+Removing versions (`removeVersions`, used by the storage tiers): the versions leave `versions` and their keys are dropped. When the **latest** is among them, the whole node is tombstoned (with `file` naming the latest), since nothing is left to open. The next save brings it back. The tiers never delete a latest, so in practice this only happens when a latest file was deleted by hand.
+
+**Graphs from before T9** had a handoff node per version. They are folded as they load, from the log or from a T1 snapshot (format 1), so both give the same graph:
+
+- A handoff node record whose `session` already has a handoff node becomes an **alias** of that node: its key, its version (`file`, `at`) and its `handoff_of` edges move to it (duplicate edges collapse, since an edge's id is made from its ends), and its own tag still resolves to it.
+- A tombstone on such a node, without `file`, is about the version its id was made from: that version leaves the list (the node is tombstoned only if it was the latest). T7's `archived:` tombstones change nothing, since an archived handoff still exists.
+- Folding the same records always gives the same result, so loading twice gives the same graph. Older CarryContext versions reading records written now never fail: they ignore `keys`, `drop` and `file`, skip the base line as a newer format, and so show fewer versions. A tombstone they write for a version folds as above.
 
 The store adds rules for writing, so saving the same thing twice adds nothing:
 
@@ -109,29 +124,42 @@ The store adds rules for writing, so saving the same thing twice adds nothing:
 
 [jsonl.js](../src/core/graph/jsonl.js).
 
-- **Writing:** one record per `fs.appendFileSync` call, as one line opened for appending (`O_APPEND`). Lines written at the same time by the hook, the extension and the MCP server don't split each other: a test runs two processes appending 500 records each and gets 1,000 whole lines. If the log ends in a line without its newline (a crash during a write), the next record starts with a newline, so the cut-off line can't swallow it. That line is then skipped as damaged.
-- **Reading:** the snapshot, if it still belongs to this log, plus the lines after the point it covers. The result stays in memory, keyed on both files' size, modification time and inode. When only the log has grown, just the new lines are read. A log that was replaced (by a restore, say) is read again from the start. A last line still without its newline waits until it is whole.
-- **Snapshot:** `graph.snapshot.json` is `{format: "carrycontext-graph-snapshot/1", at, offset, lines, check, state}`.
-  - `state` is the whole folded state, including unlinks, tombstones and counts, so the snapshot plus the lines after `offset` give exactly what replaying the whole log gives. A test checks this.
-  - `check` is the hex of the 64 log bytes before `offset`. A snapshot whose `check` doesn't match the log is ignored.
-  - The snapshot is rewritten once 5,000 lines or 2 MB have been added since the last one, or when `snapshot()` is called. It is only a cache: when it is missing or damaged, the log is replayed.
-- **Speed:** 5,000 sessions with about 25,000 edges (33,000 lines, 6.8 MB) replay in about 40 ms and load from the snapshot in about 25 ms on an M-series Mac. The test allows 300 ms.
+- **Writing:** one record per line, appended (`O_APPEND`) while holding `graph.jsonl.lock` (`withLock`: it waits up to 5 s, and a lock older than 30 s was left by a process that died). Lines written at the same time by the hook, the extension and the MCP server don't split or lose each other, even while another process rotates the log: tests run two processes appending at once, and two processes appending while a third rotates. If the log ends in a line without its newline (a crash during a write), the next record starts with a newline, so the cut-off line can't swallow it. That line is then skipped as damaged.
+- **Batches:** `batch(fn)` folds every record `fn` writes in memory (reads inside `fn` see them) and appends them in one write at the end, all under the lock. The first import is one batch.
+- **Reading:** the snapshot, if it still belongs to the live log, plus the lines after the point it covers. The result stays in memory, keyed on both files' size, modification time and inode. When only the log has grown, just the new lines are read. A log that was replaced (by a rotation or a restore) is read again. A last line still without its newline waits until it is whole.
+- **Snapshot:** `graph.snapshot.json` is `{format: "carrycontext-graph-snapshot/2", at, offset, lines, check, base: {seg, at}, state}`.
+  - `state` is the folded graph, compact (nodes and edges as arrays; an attribute's time only where it differs from the node's newest; `byKey`, aliases and indexes rebuilt on reading) and **lean**: a tombstoned node keeps its id, kind, keys, tombstone and every lineage edge (`continues`, `forks`, `merges`, `part_of`, `related`, `root`, `result_of`, and `handoff_of`), but not its attributes (a handoff node keeps `session`) or its `touches` and `on_branch` edges. Tombstones a newer write undid are left out. Ancestors and descendants never change. The process that writes a snapshot drops the same things from memory, so it holds what a new reader gets. A node brought back after that has only the attributes written since.
+  - `offset` and `lines` are where in the live log it stops; `check` is the hex of the 64 log bytes before `offset`; `base` is the live log's base line (below). A snapshot whose `check` or `base` doesn't match the log is ignored.
+  - T1's snapshots (format 1, full objects) are still read, folded into the new shape, and replaced by the next snapshot.
+- **Rotation:** once 5,000 lines or 2 MB have been added since the last snapshot (or when `snapshot()` is called), the process that gets the lock (others skip it this time) writes a snapshot and moves the part of the log it covers into the next segment, `segments/<n>.jsonl.gz` (built-in `zlib`). The live log then starts with a **base line**, `{"v":2,"op":"base","ts":…,"seg":<n+1>,"at":<bytes in segments 0…n>}`, and holds only the records after the snapshot. In order, so a crash at any point loses nothing:
+  1. the segment: written to a temporary file, flushed to disk, renamed;
+  2. the snapshot of the log as it will be;
+  3. the new live log (base line and the lines after the snapshot): written, flushed, renamed over the old one. Until then the old log and the segments hold everything.
+  4. Anything an older CarryContext (which appends without the lock) added to the old file meanwhile is appended to the new one.
 
-`verify()` replays the whole log and returns:
+  On Windows, a log another process holds open can't be replaced: the rename is tried twice, then this rotation is skipped (with a snapshot that fits the log as it is); the segment it wrote is replaced next time.
+- **Segments** are kept for audit and never read when loading normally. They are read only by `verify({deep: true})`, and when the snapshot is missing, damaged or doesn't fit (a rotation stopped between steps 2 and 3): then they hold the only copy of the history, so loading replays segments `0…seg-1` and the live log, and snapshots again. A segment `n` starts with its own base line (except segment 0), so each says where it belongs.
+- **Speed and size** (T7's scale store: 5,000 sessions × 10 versions, after the tiers, an M-series Mac): the live log and snapshot are 6.5 MB and load in about 25 ms; the segments are 1.3 MB; the first import takes about 2 s. Before T9 the graph was 69.7 MB and the import took about 9 s. 5,000 sessions with about 25,000 edges (33,000 lines, 6.8 MB) replay in under 200 ms and load from the snapshot in about 25 ms. Tests allow 300 ms (the best of three runs, so a busy machine doesn't fail them).
+
+`verify()` checks the live log (starting from the snapshot once the log has been rotated, since the history before it is in the segments) and returns:
 
 ```js
 {
-  ok,                 // no damaged lines, conflicts or dangling edges, and a usable snapshot (if any) that matches
-  lines, records,     // non-empty lines, and records folded in
-  corrupt,            // [{line, reason}] (the first 100), 1-based line numbers
+  ok,                 // no damaged lines, conflicts or dangling edges, a usable snapshot (if any) that matches, and with deep, whole segments
+  lines, records,     // non-empty lines of the live log, and records folded in
+  corrupt,            // [{line, reason, segment?}] (the first 100), 1-based line numbers
   corruptCount, unsupported, partialTail,
   conflicts,          // [{id, reason}]: a key naming two ids, a node written with two kinds
   dangling,           // edge ids whose ends don't exist
   nodes, edges, hidden, tombstoned,
-  snapshot: { present, usable, matches, lines },  // matches is undefined when there's nothing usable to compare
+  snapshot: { present, usable, matches, lines },  // matches is undefined when there's nothing to compare it with (a rotated log, without deep)
+  rotated: { segments, from },                    // segments before the live log, and the bytes they hold
+  segments,           // with deep only: { count, list: [{n, bytes, rawBytes, lines, records}], damaged: [{n, reason}], gaps, stray }
   warnings,           // from opening the graph, e.g. a failed import
 }
 ```
+
+`verify({deep: true})` replays every segment and then the live log, compares the snapshot with that full replay, and reports a segment that is missing or can't be read (`damaged`), one that doesn't start where the one before it ended or a live log that doesn't start where the last segment ended (`gaps`), and segment files left by a rotation that was cut short (`stray`, harmless). A damaged segment never affects normal loading.
 
 ## API
 
@@ -148,14 +176,17 @@ registerEngine(name: string, factory: (dir: string) => Engine): void
 graphDir(cwd: string): string                              // <store>/graph
 
 // Writing
-graph.addNode({ kind, key, id?, attrs = {}, by = 'auto', fillOnly = false }): Node
+graph.addNode({ kind, key, id?, attrs = {}, by = 'auto', fillOnly = false, keys? }): Node   // keys: more keys for the node
 graph.addEdge({ from, to, type, by = 'auto', confidence = 1 }): Edge | null    // null: the user removed it
 graph.unlink(edgeId, { by = 'user' } = {}): boolean        // false: no such visible edge
 graph.tombstone(id, { reason, by = 'auto' }): boolean      // false: no such node, or already removed
+graph.removeVersions(id, files, { reason, by = 'auto' }): number   // a handoff node's deleted versions; see Handoff nodes
+graph.batch(fn): T                                         // fn's writes folded in memory, appended at once
 
 // Reading
 graph.getNode(id): Node | undefined                        // tombstoned nodes too, with `tombstone` set
-graph.findByKey(key): Node | undefined                     // "claude:<id>", "plan:<id>", "branch:main", ...
+graph.findByKey(key): Node | undefined                     // "claude:<id>", "plan:<id>", "branch:main", "handoff:<file>", ...
+graph.handoffOf(sessionTag): Node | undefined              // the session's handoff node
 graph.findBySession(provider, id): Node | undefined        // a full id, or the 8 characters old handoffs show
 graph.neighbors(id, { types?, direction = 'both', includeHidden = false } = {}): { edge, node, direction: 'out' | 'in' }[]
 graph.ancestors(id, { depth = 10, types? } = {}): { node, depth, edge }[]     // nearest first, each node once
@@ -165,8 +196,8 @@ graph.unplaced(): Node[]                                   // newest first
 graph.nodes({ kind?, includeTombstoned = false } = {}): Node[]
 
 // Maintenance
-graph.verify(): VerifyReport
-graph.snapshot(): { written, lines, bytes }
+graph.verify({ deep = false } = {}): VerifyReport          // deep: replay and check the segments too
+graph.snapshot(): { written, rotated, segment?, lines, bytes }   // snapshot now, and rotate the log
 graph.idFor(kind, key): string                             // the id a key has, or would get
 graph.model                                                // the folded Model (read-only use)
 graph.warnings: string[]
@@ -280,7 +311,9 @@ The first time a project's graph is opened and no log exists yet, one process (u
   - its branches, and the task on any of them;
   - the files under **Edited** (only for single-session handoffs, and only paths inside the project);
   - `continues` and `part_of` from the `Parent` and `Task` lines;
-  - a handoff node per saved version, `handoff_of` its sessions.
+  - one handoff node for the session, tagged by its oldest saved version, with every version's key, `handoff_of` its sessions. A compressed or archived version is recorded by its `.md` path (`handoffs/<branch folder>/<name>.md`).
+
+  The import is one batch: 50,000 saved handoffs (5,000 sessions) import in about 2 s, including reading the catalog, and the result is snapshotted at once.
 
   Moved questions are not sessions and get no session node.
 
@@ -316,7 +349,7 @@ focusSubgraph(graph, id, { depth = 2, expanded? }): { nodes, edges, stubs } | nu
 - **Resume** appears only when the command `carrycontext.resumeSession` exists (T2), and only for a session. The panel calls it with the session's tag.
 - Filters (branch, provider, kind, topic, and text for a tag or title) dim what doesn't match and narrow the **List** view; `matchesFilter()` is the one function both use. **List** is the same data as an accessible table.
 - Only the rows in view are drawn, so a graph of thousands scrolls smoothly. Arrow keys move between nodes (left and right follow a line to a child or a parent), Enter opens.
-- Handoff nodes whose file was pruned are reported ("no longer saved"), not an error.
+- **Open handoff** walks the session's handoff versions newest first (`attrs.versions`) and opens the newest that still exists in any form. When none does, that is reported ("no longer saved"), not an error.
 
 **What the page may send.** The page has no network and no way to name a file or command: its Content Security Policy is `default-src 'none'` plus its own nonce'd script and style, `localResourceRoots` is empty and chat text is only ever put in with `textContent`. Every message carries a **node key** (a tag the page was given) and nothing else; the extension looks the rest up in the graph. A key that isn't on the page, or any other field, is ignored.
 
@@ -349,19 +382,22 @@ It answers in Markdown: the node (tag, title, kind, provider, branch, date), for
 
 ## Removed handoffs: the storage tiers
 
-Saved handoffs are compressed, deleted and archived as they age ([src/core/storage.js](../src/core/storage.js)). The graph is what keeps lineage intact through that: **every handoff that is deleted or archived gets a `tombstone` record** (reason below), and its node and edges stay. `ancestors`, `descendants` and `neighbors` still go through it; `getNode` returns it with `tombstone` set; `nodes()` leaves it out unless `includeTombstoned`. A handoff that is only compressed is not removed and gets no tombstone.
+Saved handoffs are compressed, deleted and archived as they age ([src/core/storage.js](../src/core/storage.js)). Handoffs are details of a session, so lineage never depends on them, and the graph only has to say which versions still exist:
 
-A handoff node's key is `handoff:<file relative to the store>`, always the `.md` name as first saved (`handoffs/<branch folder>/<name>.md`, or `handoffs/<name>.md` outside git), whatever form the file has now. Its `file` attribute is the same path.
+- **Deleted** versions are taken off their session's handoff node (`removeVersions`): out of `versions`, their keys dropped. One record per node and reason, written in one batch at the end of a cleanup, gives the reason below. `report.tombstoned` counts them.
+- **Archived** and **compressed** versions still exist, so nothing changes in the graph: they stay listed and their keys still resolve.
+- A session's **latest** handoff is never removed by the tiers, so its handoff node is never tombstoned by storage. If a latest file is found missing, its node is tombstoned and stays, with its `handoff_of` edges.
 
-| Reason | When |
+A version's key is `handoff:<file relative to the store>`, always the `.md` name as first saved (`handoffs/<branch folder>/<name>.md`, or `handoffs/<name>.md` outside git), whatever form the file has now. Versions in `versions` are named the same way.
+
+| Reason (in the record's `reason`) | When |
 |---|---|
 | `deleted: older than <n> days` | an earlier version past `carrycontext.storage.keepVersionsDays` |
 | `deleted: over the limit of <n> versions` | an earlier version past `carrycontext.handoffLimit`, when saving or at cleanup |
 | `deleted: over the storage limit of <n> MB` | compressed or archived earlier versions deleted to get under `carrycontext.storage.maxMB` |
-| `archived: handoffs/_archive/<branch folder>.jsonl.gz` | moved with the rest of a finished branch's handoffs |
-| `deleted: removed before the storage tiers (version limit)` | a node whose file is in no form any more, found at cleanup: versions deleted by an older CarryContext |
+| `deleted: removed before the storage tiers (version limit)` | a listed version whose file is in no form any more, found at cleanup: deleted by an older CarryContext, or by a cleanup stopped before it reached the graph |
 
-Writing the same handoff again brings the node back (a newer write undoes a tombstone, as for any node). A session's **latest** handoff is never removed, so a session's own node is never tombstoned by storage.
+Before T9, each deleted or archived version's own node got a tombstone with these reasons (and `archived: handoffs/_archive/<branch folder>.jsonl.gz`); graphs that have them fold as described in [Handoff nodes](#handoff-nodes). Sessions are never tombstoned by storage.
 
 **Where a handoff can be.** Plain `handoffs/<branch>/<name>.md`; compressed `<name>.md.gz` (the same bytes, the same modification time); or archived, in `handoffs/_archive/<branch>.jsonl.gz` (one `{file, at, meta, text}` line per handoff) with `<branch>.index.json.gz` beside it (the same lines without `text`, so listing never unpacks the archive). An archived handoff is addressed as `<archive path>#<name>.md`. [src/core/pack.js](../src/core/pack.js) reads and writes these; `readHandoffText(entry)` is the one way to read a handoff in any form.
 
@@ -376,11 +412,13 @@ registerEngine('sqlite', (dir) => ({
   read,         // () => Model: the graph as stored now (cache it; it is called on every API call)
   append,       // (record) => void: store one record, atomically, safe with other processes appending
   snapshot,     // () => {written, lines, bytes}
-  verify,       // () => the report above (without warnings)
+  verify,       // ({deep}) => the report above (without warnings)
   exists,       // () => boolean: whether this graph was ever created
   create,       // () => void: create it empty
+  batch,        // optional: (fn) => fn(), with its appends written at once
+  locked,       // optional: (fn) => fn(), holding lockFile (the holder may take it again)
 }));
 openGraph(cwd, { engine: 'sqlite' });
 ```
 
-`read()` must give the same `Model` as replaying every record ever appended, in order, with `new Model().apply(record)`. `Model.toJSON()` / `Model.fromJSON()` save and restore a fold, and the snapshot test in [graph.test.js](../test/graph.test.js) shows how to check an engine.
+`read()` must give the same `Model` as replaying every record ever appended, in order, with `new Model().apply(record)` (up to what a lean snapshot leaves out of removed nodes). `Model.toJSON()` / `Model.fromJSON()` save and restore a fold, `Model.compact()` drops from memory what `toJSON()` leaves out, and the snapshot test in [graph.test.js](../test/graph.test.js) shows how to check an engine.
