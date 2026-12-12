@@ -390,7 +390,10 @@ test('related: same task, same branch and shared files, best first; unplaced: se
   graph.addEdge({ from: s[4], to: s[4], type: 'root', by: 'user' });
   const removed = graph.addEdge({ from: s[5], to: s[2], type: 'continues', confidence: 0.7 });
   graph.unlink(removed.id, { by: 'user' });
-  // s[0], s[1]: part_of; s[3]: continues (and s[2] through it); s[4]: root; s[5]: the user removed its link.
+  // s[0], s[1]: part_of; s[3]: continues (and s[2] through it); s[4]: root. s[5]: the user removed its
+  // only link, so it is unplaced again (T8: every chat is placed or listed; it is never suggested again).
+  assert.deepEqual(graph.unplaced().map((n) => n.id), [s[5]]);
+  graph.addEdge({ from: s[5], to: s[5], type: 'root', by: 'user' });
   assert.deepEqual(graph.unplaced().map((n) => n.id), []);
   const loose = session(graph, '77777777-0000-4000-8000-000000000000', { lastAt: '2026-03-01T00:00:00Z' });
   const looser = session(graph, '88888888-0000-4000-8000-000000000000', { lastAt: '2026-02-01T00:00:00Z' });

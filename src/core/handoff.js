@@ -41,6 +41,7 @@ const { getLlm } = require('../llm');
 const { openGraph } = require('./graph/store');
 const { headerTag, topicTags, formatTopics, projectPath } = require('./graph/tags');
 const { recordSessions, recordHandoff, lineageOf, renderLineage, resumeLine } = require('./graph/lineage');
+const { PLACEMENT_LINE, placementAsked } = require('./placement/record');
 
 const RENDER_ORDER = ['Goal', 'Background', 'Current state', 'Other recent sessions', 'Lineage', 'Verification', 'Recent requests', 'Key decisions', 'Files & code', 'Repository state', 'Commands run', 'Open tasks', 'Next steps', 'Side questions', 'Gotchas'];
 const SIDE_QUESTIONS_KEPT = 5;
@@ -423,6 +424,7 @@ async function writeBranchHandoff({ cwd, branch, current, messages, sessions, so
   const header = {
     tag: sessionTag,
     parent: info?.parent?.node.id,
+    parentAuto: info?.parent?.edge.by === 'auto',
     task: info?.task && { tag: info.task.id, taskId: info.task.attrs.taskId || '' },
     sessionIds: lineage.ids,
     topics: topicTags(
@@ -757,7 +759,7 @@ function slugify(text, max = 50) {
  * A handoff document. `lineage` adds the header lines that tie it to the lineage graph (see
  * docs/LINEAGE.md); handoffs that aren't a session's (a moved question, a new story or branch) have none.
  * @param {Object} opts
- * @param {{tag?: string, parent?: string, task?: {tag: string, taskId: string}, sessionIds: {provider: string, id: string}[], topics: string[]} | null} [opts.lineage]
+ * @param {{tag?: string, parent?: string, parentAuto?: boolean, task?: {tag: string, taskId: string}, sessionIds: {provider: string, id: string}[], topics: string[]} | null} [opts.lineage]
  */
 function renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warning, session, description, counts = null, lineage = null }) {
   const keys = [...RENDER_ORDER, ...Object.keys(sections).filter((k) => !RENDER_ORDER.includes(k))];
@@ -767,7 +769,7 @@ function renderDoc({ cwd, branch, sections, sources, trigger, summarizer, warnin
     .join('\n\n');
   const providers = [...new Set(sources.map((s) => s.provider))].join(', ') || 'none yet';
   const line = (label, value) => (value ? `\n- **${label}:** ${value}` : '');
-  const ids = lineage ? `${line('Tag', lineage.tag)}${line('Parent', lineage.parent)}${line('Task', lineage.task && `${lineage.task.tag}${lineage.task.taskId ? ` (${lineage.task.taskId})` : ''}`)}` : '';
+  const ids = lineage ? `${line('Tag', lineage.tag)}${line('Parent', lineage.parent && `${lineage.parent}${lineage.parentAuto ? ' (automatic)' : ''}`)}${line('Task', lineage.task && `${lineage.task.tag}${lineage.task.taskId ? ` (${lineage.task.taskId})` : ''}`)}` : '';
   const more = lineage
     ? `${line('Session IDs', lineage.sessionIds.map((s) => `${s.provider} \`${s.id}\``).join(', '))}${line('Topics', formatTopics(lineage.topics))}`
     : '';
@@ -826,7 +828,8 @@ function syncTargets(cwd, config, doc = readText(paths(cwd).handoff)) {
       // the copies, and only then holds the whole handoff inline (Copilot). A file you or your team
       // keep (in git, or with your own text) gets a pointer, so no conversation text lands in a commit.
       const own = !isTracked(cwd, instructions) && !hasOtherText(readText(instructions));
-      upsertManagedBlock(instructions, target.inline && own ? doc : pointerBlock(rel(cwd, file)));
+      const placement = placementAsked(config) ? `\n\n${PLACEMENT_LINE}` : '';
+      upsertManagedBlock(instructions, `${target.inline && own ? doc : pointerBlock(rel(cwd, file))}${placement}`);
       (own ? hidden : shown).push(instructions);
     }
   }

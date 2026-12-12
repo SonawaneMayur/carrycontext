@@ -39,3 +39,24 @@ Write secrets as `{{secret:github-token}}` so no real-looking key is ever commit
 A "next steps" section that holds only the "Continue from the most recent request" placeholder always fails.
 
 Put cases made from your own sessions in `cases.local/`. It's gitignored, because real transcripts hold private text.
+
+## Placement evals
+
+`npm run eval:placement` checks where new chats are placed in the lineage (`src/core/placement/score.js`), not the handoff.
+
+```sh
+npm run eval:placement                      # made-up cases, compared with evals/placement/baseline.json
+npm run eval:placement -- --save            # accept the current scores as the new baseline
+npm run eval:placement -- --case worktrees  # only matching cases
+npm run eval:placement -- --verbose         # every chat: the truth, the top 3 and their reasons
+```
+
+Each case in `placement/cases/*.json` is a made-up project: its tasks, and its sessions with times, branch, folder, title, goal, files, first request and the true placement (`parent`: a session or task id, or `null` for a new thread). `{{resume:s1}}` and `{{tag:T1}}` in a first request become a resume prompt or a pasted Tag line; `injected` names a session whose handoff the SessionStart hook loaded. For each chat, its own links are hidden and the scorer places it. Sessions on a task's branch keep T1's automatic link to the task, as saving their handoffs would make it.
+
+| Metric | Over | Target |
+| --- | --- | --- |
+| precision@1 | chats with a parent: the first suggestion (or the tag's target) is right | ≥ 0.8 |
+| recall@3 | chats with a parent: the right one is among the 3 shown | |
+| auto-link precision | every automatic link (a tag, or a score at or above 0.9 with no rival): it is right; one for a new thread is wrong | ≥ 0.95 |
+
+The run exits with code 1 when a target is missed or a metric falls below the baseline. Cases from your own sessions go in `cases.local/placement/` (git-ignored) and stay out of the baseline.

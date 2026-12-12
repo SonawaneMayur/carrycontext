@@ -33,7 +33,9 @@
  * @property {string[]} [required]
  * @property {boolean} [crossProject]   accepts `project` (only offered when other projects are allowed)
  * @property {boolean} [defaultEnabled] on unless the user switches it off (default true)
- * @property {boolean} [writes]       it writes files in CarryContext's store (never project files); tools only read otherwise
+ * @property {boolean} [writes]       it writes in CarryContext's store, never a project file: a task's result,
+ *                                   or a link in the lineage graph; tools only read otherwise
+ * @property {boolean} [idempotent]   a tool that writes, but where repeating the same call adds nothing
  * @property {(ctx: ToolContext, args: Record<string, any>) => string | Promise<string>} run
  */
 
@@ -76,8 +78,10 @@ function describe(tool, crossProject) {
     title: tool.title,
     description: tool.description,
     inputSchema: { type: 'object', properties, required: tool.required || [], additionalProperties: false },
-    // CarryContext tools read local files; the few that write only add to CarryContext's own store.
-    annotations: { title: tool.title, readOnlyHint: !tool.writes, destructiveHint: false, idempotentHint: !tool.writes, openWorldHint: false },
+    // CarryContext tools read local files; the few that write only add to CarryContext's own store and
+    // delete nothing. A writing tool is idempotent only when it says so (a repeated link adds nothing;
+    // a repeated result adds a revision).
+    annotations: { title: tool.title, readOnlyHint: !tool.writes, destructiveHint: false, idempotentHint: !tool.writes || tool.idempotent === true, openWorldHint: false },
   };
 }
 

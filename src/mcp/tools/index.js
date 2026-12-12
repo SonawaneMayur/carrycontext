@@ -4,6 +4,7 @@
 require('./handoffs');
 require('./decisions');
 require('./lineage');
+require('./placement');
 require('./projects');
 require('./tasks');
 

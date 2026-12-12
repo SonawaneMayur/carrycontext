@@ -58,12 +58,12 @@ One JSON object per line, under 4 KB with the newline (`MAX_LINE_BYTES`; longer 
 
 | Kind | Attributes |
 |---|---|
-| `session` | `provider`, `sessionId` (full, as the adapter's `ref.id`), `partialId?` (true while only 8 characters are known), `title`, `branch` (the last one it ran on), `folder` (relative to the main folder, `.` for the main folder itself), `firstAt`, `lastAt`, `topics[]` |
+| `session` | `provider`, `sessionId` (full, as the adapter's `ref.id`), `partialId?` (true while only 8 characters are known), `title`, `branch` (the last one it ran on), `folder` (relative to the main folder, `.` for the main folder itself), `firstAt`, `lastAt`, `topics[]`, `placementDismissed?` (when the user closed its placement suggestion: never suggested again) |
 | `handoff` | One per session. `session` (tag of the session it was made from), `latest` (`{file, at}` of the newest version), `versions` (`[{file, at}]`, newest first, at most `handoffLimit` and about 2 KB), and `file` and `at`, the same as `latest`. Files are relative to the store. Its keys are every saved version's `handoff:<file>`. |
 | `plan` | `planId`, `title`, `status`, `created`, `folder` (`tasks/<folder>`) |
 | `task` | `plan` (tag), `taskId` (`T1`), `title`, `status`, `folder`, `branch`, `model`, `effort`, `needs[]` |
-| `thread` | `name` |
-| `external` | `url?`, `title`, `summary?` |
+| `thread` | `name`, `title` (the same; a thread is made by **Start new thread…**) |
+| `external` | `url?` (https only), `title`, `summary?`, `placementDismissed?` |
 | `branch` | `name` |
 | `file` | `path` |
 | `commit` | (none yet) |
@@ -74,16 +74,16 @@ Strings are cut at 1,000 characters and lists at 50 items. `undefined` values ar
 
 | Edge | Direction | Written by (as of T1) |
 |---|---|---|
-| `continues` | child → parent | a resume prompt or pasted handoff (`explicit`), a SessionStart-injected handoff (`auto`, 0.7), a plan → the session it was made in (`import`), a handoff's Parent line (`import`) |
+| `continues` | child → parent | a resume prompt or pasted handoff (`explicit`), a SessionStart-injected handoff (`auto`, 0.7), a plan → the session it was made in (`import`), a handoff's Parent line (`import`), a placement the user chose (`user`, with the suggestion's score) or that `auto` mode made (`auto`, its score) |
 | `forks` | child → parent | (later tasks) |
 | `merges` | from → into: `into` carries on from `from` | (later tasks) |
-| `part_of` | → task, plan or thread | task → plan (`import`); session → task on the task's branch (`auto`, 0.9) or from a Task line (`import`); a pasted plan or brief tag (`explicit`) |
-| `related` | either way, stored once | (later tasks; the user) |
+| `part_of` | → task, plan or thread | task → plan (`import`); session → task on the task's branch (`auto`, 0.9) or from a Task line (`import`); a pasted plan or brief tag (`explicit`); a placement (`user` or `auto`) |
+| `related` | either way, stored once | the user (**Related to…**, `link_session`) |
 | `touches` | session → file | saving a handoff (the session's edited files, at most 50) |
 | `on_branch` | session → branch | saving a handoff |
 | `handoff_of` | handoff → session | saving a handoff |
 | `result_of` | result → task | a task's result.md, from `report_task_result` or written by hand (`explicit`): the result is a `handoff` node keyed `handoff:tasks/<plan>/<task folder>/result.md`, also `handoff_of` the session that reported it when the graph knows it |
-| `root` | a session → itself | the user keeping a session as new (a self-loop) |
+| `root` | a chat → itself | the user keeping a chat as new (**Keep as New**, **Start new thread…**): a self-loop |
 
 `ancestors()` and `descendants()` follow `continues`, `forks`, `merges` and `part_of`.
 
@@ -117,7 +117,7 @@ The store adds rules for writing, so saving the same thing twice adds nothing:
 - `addNode` writes nothing when no attribute would change. With `fillOnly` (imports), it only fills attributes the node doesn't have yet.
 - `addEdge` writes nothing when the edge is visible, unless a stronger `by` confirms it.
 - An edge the **user** unlinked comes back only when the user links it again: `addEdge` returns `null` for anything else. An edge CarryContext unlinked may come back.
-- `unplaced()` never offers a session the user already decided about.
+- `unplaced()` lists every chat nothing visibly places, including one whose only link the user removed. Whether to *suggest* a placement is a separate question (see [Placing new chats](#placing-new-chats)): a chat the user decided about is never suggested again.
 - The store's timestamps only go up within a process, so an unlink followed by a re-link keeps its order even within one millisecond.
 
 ## Storage: the `jsonl` engine
@@ -192,7 +192,7 @@ graph.neighbors(id, { types?, direction = 'both', includeHidden = false } = {}):
 graph.ancestors(id, { depth = 10, types? } = {}): { node, depth, edge }[]     // nearest first, each node once
 graph.descendants(id, { depth = 10, types? } = {}): { node, depth, edge }[]
 graph.related(id, { limit = 5 } = {}): { node, score, reasons: string[] }[]
-graph.unplaced(): Node[]                                   // newest first
+graph.unplaced(): Node[]                                   // chats (sessions, external) nothing places; newest first
 graph.nodes({ kind?, includeTombstoned = false } = {}): Node[]
 
 // Maintenance
@@ -213,7 +213,7 @@ Edge = { id, from, to, type, by, confidence, ts, hidden? }  // hidden only with 
   - An 8-character id finds the most recently active full session that starts with it.
   - Prefixes are only matched for ids that start with 8 hex digits (Claude Code and Codex UUIDs). Gemini's `session-…` ids share their first 8 characters, so they are only found in full.
 - **`related`:** scores other sessions by the same task (2 points), the same branch (1) and shared files (each shared file adds 1/log2(2 + n), where n is how many other sessions touch it; at most 3 in all). It returns them best first, each with its reasons (`same task`, `same branch`, `2 shared files`).
-- **`unplaced`:** sessions that no visible `continues`, `forks`, `merges`, `part_of`, `related` or `root` edge places (in either direction), and that the user never linked or unlinked. A branch or a file doesn't place a session.
+- **`unplaced`:** sessions and external chats that no visible `continues`, `forks`, `merges`, `part_of`, `related` or `root` edge places (in either direction). A branch or a file doesn't place a chat. Every chat is therefore either placed or in this list (T8). Until T8 it also left out chats the user had linked or unlinked; that is now `needsPlacement()`'s job.
 
 ## Handoff header
 
@@ -235,7 +235,7 @@ A handoff saved from sessions has these lines. Handoffs that aren't a session's 
 ```
 
 - **Tag:** the session's tag. For a handoff merged from several sessions (compact-all), it is the tag of the most recently active one, which `Session IDs` lists first.
-- **Parent:** the session it continues (the most certain `continues` or `forks` link), only when there is one.
+- **Parent:** the session it continues (the most certain `continues` or `forks` link), only when there is one. A link made automatically (`by: auto`) is followed by ` (automatic)`; readers take only the tag.
 - **Task:** the task it belongs to and that task's id in its plan, only when there is one.
 - **Sources:** unchanged, so catalog keys (`claude:329644ad`) and file names stay as they were.
 - **Session IDs:** each session's full id, the tagged one first.
@@ -368,6 +368,8 @@ focusSubgraph(graph, id, { depth = 2, expanded? }): { nodes, edges, stubs } | nu
 
 Under a session row in the Handoffs list, when the graph knows the session: **Continued from** (or **Forked from**), **Continued in (n)**, **Task** and **Related (n)**. They are built when the row is opened. Each opens its node in the panel; the two with several sessions open into one row per session. A session the graph doesn't know, or a graph that can't be read, gets no such rows and no error.
 
+**Unplaced chats (n)**, after the branches, lists `unplaced()` (at most 50 rows; the panel's Unplaced lane is the same list). A row opens the placement picker for that chat; the group's inline button is **Place Unplaced Chats…**, which places several at once.
+
 ### The MCP tool `get_lineage`
 
 [tools/lineage.js](../src/mcp/tools/lineage.js), switched by `carrycontext.mcp.tools.get_lineage` (on by default).
@@ -379,6 +381,78 @@ Under a session row in the Handoffs list, when the graph knows the session: **Co
 | `depth` | steps to follow, 1 to 5 (default 3) |
 
 It answers in Markdown: the node (tag, title, kind, provider, branch, date), for a session its parent, children, task and related sessions as a handoff's Lineage section shows them, then **Came from** and **Led to**, each node with how it is joined (`continues`, `forks`, `merges`, `part_of`; guesses say *linked automatically* with their confidence). Nothing is followed twice, so a cycle ends the walk. An unknown or malformed tag, an ambiguous 8-character id, a path outside the project, or the wrong combination of arguments gives an error that says what to give.
+
+## Placing new chats
+
+Code: [src/core/placement/](../src/core/placement/) (`detect.js`, `score.js`, `record.js`; no `vscode`), [src/features/placement.js](../src/features/placement.js) (VS Code) and [src/mcp/tools/placement.js](../src/mcp/tools/placement.js).
+
+### When a chat is new
+
+Every 30 seconds the extension looks at the 5 newest chats of each assistant in `carrycontext.sources`, within `lookbackHours` (`findNewChats`). A chat is offered a placement when `needsPlacement()` holds:
+
+- nobody decided about it: it has no `placementDismissed`, and no link *from* it was made or removed by the user;
+- and either nothing places it, or what places it is only a guess: an `auto` edge below `carrycontext.lineage.placementAutoThreshold` (T1's SessionStart link, 0.7). T1's task link (`auto`, 0.9) is sure enough at the default threshold.
+
+It waits for content: a request `isSubstantive()` accepts, or a file it touched. "hi" isn't enough. A resumed chat keeps its session id, so it is the same node, with whatever was decided about it. A chat not in the graph yet is recorded as saving its handoff would (`recordSessions`), so a tag in its first messages links it at once.
+
+### Scoring
+
+`scoreChat(graph, chat, {texts, threshold})` returns the top 3 candidates, each with a score from 0 to 1 and its reasons in plain words. Only this store's graph is read, so another project's chats are never candidates. Only chats that began before this one are candidates (and never the chat itself, anything that descends from it, or a target it is already surely linked to).
+
+| Signal | Value on its own | Type |
+|---|---|---|
+| A tag in the first two prompts: the resume prompt, or a pasted `- **Tag:**` line (`detectParent`) | linked at once, `explicit`, 1; nothing is asked | `continues`, or `part_of` a task, plan or thread |
+| The chat's branch is a task's branch (it runs in the task's worktree) | 0.95 | `part_of` the task |
+| Its first message names the task's brief (`<plan folder>/<task folder>/brief.md`) | 0.95 | `part_of` the task |
+| The SessionStart hook loaded that session's handoff into it | 0.7 | `continues` |
+| Same branch and folder; the session ended at most 2 hours before the chat began (a session still writing a minute after the chat started ran beside it, so doesn't count) | 0.55 to 0.7, newer higher | `continues` |
+| Files both touched: Jaccard *j* | 0.45 × min(1, 2*j*) | `continues` |
+| Similar words: TF-IDF cosine *c* of the chat's first requests against titles, topics, handoff goals and descriptions, and logged decisions | 0.4 × min(1, *c* / 0.5), ignored under *c* = 0.12; **at most 0.3 when it is the only reason** | |
+| Same branch, longer ago | 0.1, only alongside another signal | |
+| A model's second opinion on the top 5 (`carrycontext.lineage.placementRerank`, off by default; the model is `carrycontext.chat.model`'s, chosen as T4's chat chooses it) | +0.05 to `score`, never to `base`; below the threshold it stays below | |
+
+Values combine as independent evidence, 1 − Π(1 − *v*). Each candidate has a `score` (with the second opinion) and a `base` (without). The second opinion is asked with secrets and paths removed, the request wrapped as data, and only a tag from the candidates it was shown counts.
+
+**Automatic links** (`carrycontext.lineage.placement: auto`): only when exactly one candidate's `base` reaches the threshold (default 0.9). Two strong candidates mean a person should choose. A model's opinion is never part of `base`, so it can never cause an automatic link.
+
+### Asking
+
+With `ask` (the default), and in `auto` for everything below the threshold, one notification you can ignore:
+
+> CarryContext: the new claude chat “…” probably continues cc-xxxxxx “…”: same branch and folder; it ended 10 minutes before this chat began.
+> **[Continue It] [Part of T4] [Choose…] [Keep as New]**
+
+- **Choose…** lists the 3 candidates with their reasons, **Related to…** (several can be picked) and **Start new thread…** (a name is optional; with one, a `thread` node the chat is `part_of`).
+- Chats found within 60 seconds share one notification (**Place Them…**, **Keep All as New**).
+- Closing it dismisses the suggestion for good (`placementDismissed`). The chat stays under **Unplaced chats** in the sidebar.
+- After each choice: "placed. …" with **Undo**. **CarryContext: Undo Placement** undoes the last one in the window.
+- `off`: no scanning and no notifications. Chats can still be placed from the sidebar.
+
+### Recording
+
+Every choice is one edge: `by: user` with the suggestion's score as its confidence (1 when picked by hand), `auto` with its score, or `explicit` (a tag). **Keep as New** is a `root` self-loop. **Undo** is an `unlink` by the user, so the log keeps both. Choosing a placement unlinks any guess below the threshold that it doesn't confirm; confirming a guess writes it again as `by: user`. A user's unlink is never undone automatically.
+
+### Chats that aren't on this computer
+
+**CarryContext: Place a Chat…** takes a link (https only; a link with a user name or password is refused), an optional title and an optional summary. It creates an `external` node (`external:<url>`), scores it on its title and summary, and opens the picker. Until placed, it is listed under **Unplaced chats**.
+
+### In the chat, and for assistants
+
+- `@carrycontext /place [tag or session id]` shows the suggestions for that chat (default: the newest in this folder), with a button for each. A button records the user's choice.
+- MCP `suggest_placement {session?}` returns the same suggestions, with the `link_session` call for each. `link_session {session?, target, type, user_confirmed}` records `continues`, `part_of`, `related` or `root` as `by: user`, and refuses unless `user_confirmed` is `true`, the target is a known tag of the right kind, and the link makes no loop. Both are switched by `carrycontext.mcp.tools.*` and are marked as writing (`readOnlyHint: false`): they write the lineage graph in `.carrycontext`, never a project file.
+- The managed instruction block (AGENTS.md, GEMINI.md, Copilot's instructions) and the MCP server's instructions get one line, while placement isn't `off` and both tools are on: *"At the start of a new chat, call `suggest_placement`. If it returns a match, offer it to the user and call `link_session` only after they agree."*
+
+### Settings (user settings only)
+
+| Setting | Default | |
+|---|---|---|
+| `carrycontext.lineage.placement` | `ask` | `ask`, `auto` or `off` |
+| `carrycontext.lineage.placementAutoThreshold` | 0.9 | 0.5 to 1 |
+| `carrycontext.lineage.placementRerank` | false | the model's second opinion |
+
+### Evals
+
+`npm run eval:placement` backtests the scorer on made-up stores with known parents (`evals/placement/cases/`; cases from real sessions go in the git-ignored `evals/cases.local/placement/`). Each chat's own links are hidden, then precision@1, recall@3 and auto-link precision are measured. Targets: precision@1 ≥ 0.8, auto-link precision ≥ 0.95. See [evals/README.md](../evals/README.md).
 
 ## Removed handoffs: the storage tiers
 

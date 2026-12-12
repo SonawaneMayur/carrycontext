@@ -97,6 +97,11 @@ function activate(context) {
       chat: { model: user('chat.model', 'auto') },
       advisor: { tiers: user('advisor.tiers', undefined) },
       tasks: { passModel: user('tasks.passModel', false), checkCommands: user('tasks.checkCommands', []) },
+      lineage: {
+        placement: user('lineage.placement', 'ask'),
+        placementAutoThreshold: user('lineage.placementAutoThreshold', 0.9),
+        placementRerank: user('lineage.placementRerank', false),
+      },
     });
   };
 
@@ -126,6 +131,9 @@ function activate(context) {
       'advisor.tiers',
       'tasks.passModel',
       'tasks.checkCommands',
+      'lineage.placement',
+      'lineage.placementAutoThreshold',
+      'lineage.placementRerank',
     ].filter((key) => {
       const v = c.inspect(key);
       return v && (v.workspaceValue !== undefined || v.workspaceFolderValue !== undefined);
@@ -170,6 +178,7 @@ function activate(context) {
   require('./features/chat').register(context, { cwd, config, getApiKey, index: () => searchView.index(), searchView, log: (line) => output.appendLine(line) });
   require('./features/lineage').register({ context, cwd, output }); // CarryContext: Show Lineage
   require('./features/tasks').register(context, { cwd, config, getApiKey, output }); // Plan Tasks…, Start Task…, Collect Task Results, /plan, /collect
+  require('./features/placement').register(context, { cwd, config, getApiKey, log: (line) => output.appendLine(line), refresh: () => tree.refresh() }); // placing new chats
   // The panel's filter button: the context key picks which of its two icons is shown.
   const showCurrentOnly = async (on) => {
     await context.workspaceState.update('currentBranchOnly', on);

@@ -17,6 +17,8 @@ const { ago, tildify } = require('./core/util');
 const { readHandoffText, isPacked } = require('./core/pack');
 
 const SESSIONS_PER_PROVIDER = 5;
+/** Rows under "Unplaced chats"; Place Unplaced Chats… lists every one. */
+const MAX_UNPLACED = 50;
 const OLDER_AFTER_MS = 14 * 86400000;
 const { Collapsed, Expanded, None } = vscode.TreeItemCollapsibleState;
 
@@ -161,6 +163,7 @@ class HandoffTree {
     if (kind === 'lineage-group' && parent.members) return parent.members.map((m) => linkItem(m.title, m, 'comment-discussion', `${parent.id}:${m.tag}`));
     if (kind === 'older' && branches) return branches.map((b) => branchItem(b, false));
     if (kind === 'conversations') return this.conversationItems(dir);
+    if (kind === 'unplaced') return this.unplaced(dir).slice(0, MAX_UNPLACED).map(unplacedItem);
     return [];
   }
 
@@ -192,6 +195,15 @@ class HandoffTree {
     return this._usage.summary;
   }
 
+  /** Chats nothing places in the lineage yet, newest first (the panel's Unplaced lane is the same list). */
+  unplaced(dir) {
+    try {
+      return openGraph(dir).unplaced();
+    } catch {
+      return []; // an unreadable graph never hides the handoffs
+    }
+  }
+
   rootItems(dir) {
     const current = currentBranch(dir);
     const currentSlug = current ? branchSlug(current) : null;
@@ -207,6 +219,13 @@ class HandoffTree {
     const items = [this.latestItem(dir), ...recent.map((b) => branchItem(b, isCurrent(b)))];
     if (older.length) items.push(group(`Older branches (${older.length})`, 'older', 'archive', 'no handoff for 2 weeks', { branches: older }));
     if (!branches.length) items.push(note(current && this.currentOnly() ? `No saved handoffs on ${current} yet` : 'Saved handoffs will appear here'));
+    const loose = this.unplaced(dir).length;
+    if (loose) {
+      const row = group(`Unplaced chats (${loose})`, 'unplaced', 'question', 'not in the lineage yet');
+      row.tooltip = 'Chats CarryContext has not placed in the lineage: what they continue, or the task they are part of. Click one to place it, or use Place Several… to place a few together.';
+      row.contextValue = 'unplacedGroup';
+      items.push(row);
+    }
     items.push(usageItem(this.config().usage?.showCost !== false), group('Recent conversations', 'conversations', 'comment-discussion'));
     return items;
   }
@@ -256,6 +275,24 @@ class HandoffTree {
     if (!items.length) items.push(note(`No conversations from ${this.config().sources.join(', ')} in this folder yet`));
     return items;
   }
+}
+
+/**
+ * A chat nothing places yet: click to choose where it belongs.
+ * @param {import('./core/graph/model').Node} node
+ */
+function unplacedItem(node) {
+  const a = node.attrs;
+  /** @type {Row & {placeTag?: string}} */
+  const item = Object.assign(new vscode.TreeItem(String(a.title || a.name || node.id)), { kind: 'unplaced-chat', placeTag: node.id });
+  item.id = `unplaced:${node.id}`;
+  const when = a.lastAt || node.updated;
+  item.description = [node.kind === 'external' ? 'web chat' : a.provider, a.branch, when && Date.parse(when) ? ago(when) : ''].filter(Boolean).join(' · ');
+  item.tooltip = `${node.id}${a.url ? `\n${a.url}` : ''}\nClick to choose where it belongs`;
+  item.iconPath = new vscode.ThemeIcon(node.kind === 'external' ? 'globe' : 'comment');
+  item.contextValue = 'unplacedChat';
+  item.command = { command: 'carrycontext.placeSessions', title: 'Place Chat', arguments: [node.id] };
+  return item;
 }
 
 /**

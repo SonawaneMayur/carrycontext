@@ -24,9 +24,11 @@ const { openGraph } = require('../src/core/graph/store');
 test.after(() => env.cleanup());
 
 const CLI = path.join(__dirname, '..', 'bin', 'carrycontext.js');
-const BUILT_IN = ['get_handoff', 'list_handoffs', 'search_handoffs', 'search_decisions', 'get_lineage', 'list_projects', 'report_task_result'];
-/** Tools that write (only to CarryContext's own store): not read-only, not idempotent. */
-const WRITES = ['report_task_result'];
+const BUILT_IN = ['get_handoff', 'list_handoffs', 'search_handoffs', 'search_decisions', 'get_lineage', 'suggest_placement', 'link_session', 'list_projects', 'report_task_result'];
+/** Tools that write, only to CarryContext's store: a task's result, or a link in the lineage graph. */
+const WRITES = ['suggest_placement', 'link_session', 'report_task_result'];
+/** Of those, the ones where repeating a call adds nothing. */
+const IDEMPOTENT_WRITES = ['suggest_placement', 'link_session'];
 const config = (mcp = {}) => normalizeConfig({ ...DEFAULTS, mcp: { ...DEFAULTS.mcp, ...mcp } });
 const noKey = async () => undefined;
 
@@ -91,7 +93,7 @@ test('tools/list: every built-in tool, read-only unless it writes to the store, 
     assert.equal(t.inputSchema.type, 'object');
     assert.equal(t.inputSchema.additionalProperties, false);
     const reads = !WRITES.includes(t.name);
-    assert.deepEqual(t.annotations, { title: t.title, readOnlyHint: reads, destructiveHint: false, idempotentHint: reads, openWorldHint: false });
+    assert.deepEqual(t.annotations, { title: t.title, readOnlyHint: reads, destructiveHint: false, idempotentHint: reads || IDEMPOTENT_WRITES.includes(t.name), openWorldHint: false });
     assert.ok(!('project' in t.inputSchema.properties), 'no project argument unless other projects are allowed');
   }
   assert.deepEqual(tools.find((t) => t.name === 'search_handoffs').inputSchema.required, ['query']);
@@ -101,7 +103,7 @@ test('each tool can be switched off, and the whole server too; settings apply on
   let cfg = config();
   const s = server(await projectWithHandoff('switches'), () => cfg);
   cfg = config({ tools: { search_handoffs: false, get_handoff: false } });
-  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['list_handoffs', 'search_decisions', 'get_lineage', 'list_projects', 'report_task_result']);
+  assert.deepEqual((await s.rpc('tools/list')).result.tools.map((t) => t.name), ['list_handoffs', 'search_decisions', 'get_lineage', 'suggest_placement', 'link_session', 'list_projects', 'report_task_result']);
   const off = await s.call('get_handoff', {});
   assert.equal(off.isError, true);
   assert.match(off.content[0].text, /turned off .*carrycontext\.mcp\.tools\.get_handoff is false/);

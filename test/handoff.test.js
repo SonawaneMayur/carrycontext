@@ -572,7 +572,8 @@ test("a new Claude chat the SessionStart hook gave a handoff probably continues 
   assert.equal(detectParent(messages, { injected: [{ source: 'clear', text: handoff, ts: '2026-12-09T09:00:00Z' }] }).tag, one.tag);
 
   const two = await save(cwd, session);
-  assert.match(header(two.doc), new RegExp(`^- \\*\\*Parent:\\*\\* ${one.tag}$`, 'm'));
+  assert.match(header(two.doc), new RegExp(`^- \\*\\*Parent:\\*\\* ${one.tag} \\(automatic\\)$`, 'm'), 'a guess, marked as one');
+  assert.equal(readMeta(two.doc, 'x').parent, one.tag, 'readers still get the bare tag');
   assert.match(two.doc, new RegExp(`- \\*\\*Continues:\\*\\* ${one.tag} · Login bug \\(claude\\) _\\(linked automatically\\)_`));
   const edge = openGraph(cwd).neighbors(two.tag, { types: ['continues'] })[0].edge;
   assert.deepEqual([edge.by, edge.confidence], ['auto', 0.7]);

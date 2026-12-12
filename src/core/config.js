@@ -28,6 +28,12 @@ const { DEFAULT_TIERS, normalizeTiers } = require('./advisor');
  * @property {{model: string}} chat   which model the CarryContext chat uses: one of CHAT_MODELS (see src/core/chat/models.js)
  * @property {{tiers: import('./advisor').TierMap}} advisor   model and effort per task tier and provider (see src/core/advisor.js)
  * @property {{passModel: boolean, checkCommands: string[]}} tasks   Start Task's --model/--effort, and what Run checks runs (see src/core/tasks/)
+ * @property {LineageConfig} lineage   placing new chats in the lineage (see src/core/placement/)
+ *
+ * @typedef {Object} LineageConfig
+ * @property {'ask' | 'auto' | 'off'} placement   ask where each new chat belongs; link the sure ones without asking; or neither
+ * @property {number} placementAutoThreshold   the score (0.5 to 1) an automatic link needs, without the LLM's opinion
+ * @property {boolean} placementRerank   ask the chat's model for a second opinion on the top 5 (a tie-breaker only)
  *
  * @typedef {Object} StorageConfig
  * @property {number} compressAfterDays   earlier versions older than this are gzip-compressed
@@ -77,10 +83,13 @@ const DEFAULTS = {
   chat: { model: 'auto' },
   advisor: { tiers: DEFAULT_TIERS },
   tasks: { passModel: false, checkCommands: [] },
+  lineage: { placement: 'ask', placementAutoThreshold: 0.9, placementRerank: false },
 };
 
 /** The models the chat can use; 'auto' takes the first that works (see src/core/chat/models.js). */
 const CHAT_MODELS = ['auto', 'vscode-lm', 'summarizer', 'apple', 'ollama'];
+/** How new chats are placed in the lineage (see src/core/placement/). */
+const PLACEMENT_MODES = ['ask', 'auto', 'off'];
 
 /**
  * Settings that decide where conversation data is sent, how much, and whether secrets are
@@ -94,8 +103,9 @@ const CHAT_MODELS = ['auto', 'vscode-lm', 'summarizer', 'apple', 'ollama'];
 // switch off the protections that check its own history or hide findings. mcp: which projects and
 // tools an assistant may read is yours to decide, not the repo's. chat: like the summarizer, it
 // decides where your project's handoffs are sent. advisor, tasks: model names and commands that end up
-// in a terminal (Start Task, Run checks); a cloned repo mustn't choose what runs there.
-const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'storage', 'decisions', 'mcp', 'audit', 'chat', 'advisor', 'tasks'];
+// in a terminal (Start Task, Run checks); a cloned repo mustn't choose what runs there. lineage: a repo
+// mustn't link your chats without asking, or send their first requests to a model for a second opinion.
+const USER_ONLY = ['summarizer', 'redact', 'maxTranscriptChars', 'backup', 'storage', 'decisions', 'mcp', 'audit', 'chat', 'advisor', 'tasks', 'lineage'];
 
 const dataDir = (cwd) => path.join(cwd, '.carrycontext');
 /**
@@ -188,6 +198,12 @@ function normalizeConfig(raw) {
       // One command per line of the terminal: no line breaks, at most 20.
       checkCommands: strings(c.tasks?.checkCommands, []).map((s) => s.trim()).filter((s) => s && !/[\r\n]/.test(s)).slice(0, 20),
     },
+    lineage: {
+      placement: PLACEMENT_MODES.includes(c.lineage?.placement) ? c.lineage.placement : DEFAULTS.lineage.placement,
+      // Below 0.5 a guess would link on a coin toss.
+      placementAutoThreshold: clamp(c.lineage?.placementAutoThreshold, 0.5, 1, DEFAULTS.lineage.placementAutoThreshold),
+      placementRerank: c.lineage?.placementRerank === true,
+    },
   };
 }
 
@@ -241,4 +257,4 @@ function saveUserConfig(values) {
   }
 }
 
-module.exports = { DEFAULTS, USER_ONLY, CHAT_MODELS, loadConfig, saveConfig, normalizeConfig, ignoredProjectSettings, userConfigPath, dataDir, storeDir };
+module.exports = { DEFAULTS, USER_ONLY, CHAT_MODELS, PLACEMENT_MODES, loadConfig, saveConfig, normalizeConfig, ignoredProjectSettings, userConfigPath, dataDir, storeDir };
