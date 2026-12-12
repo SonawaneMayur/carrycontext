@@ -4,6 +4,38 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-11
+
+### Added
+
+- **Tags and lineage.** Every session, task and plan has a short tag (`cc-xxxxxx`) that never changes, written in its handoff beside the session's full id. A small graph in `.carrycontext/graph/` (no database, nothing sent anywhere) records which chat continued, split from or merged into which, and its task and plan. Chats and handoffs that already exist are imported the first time the graph is opened. **Show Lineage** draws it like a git log, with filters, and a session's row in the panel lists **Continued from**, **Continued in**, **Task** and **Related**. The MCP tool `get_lineage` gives assistants the same. The contract is in [docs/LINEAGE.md](docs/LINEAGE.md).
+- **Resume.** The ▶ on a session row, a CodeLens above a handoff's **Tag** line, **Resume Session…** and the link `vscode://sonawanemayur.carrycontext/resume?tag=cc-xxxxxx` reopen the original Claude Code or Codex chat in the folder it ran in. A link shows the exact command and asks first; a chat that can't be resumed offers a new one from its handoff. **Copy Tag** and **Copy Session ID**.
+- **CarryContext chat.** `@carrycontext` in VS Code's Chat view (and **Ask AI** in the panel) answers from your handoffs, decisions, lineage, task briefs and results, citing each fact by tag and naming the model that wrote the answer. The model has no tools and runs nothing. `carrycontext.chat.model` chooses it: the chat's own model, VS Code's language models, your summarizer, Apple on-device or Ollama. Commands: `/lineage`, `/plan`, `/collect`, `/place`.
+- **Task plans.** **Plan Tasks…** splits a goal into tasks and recommends a model and effort for each by rules, with the reason (`carrycontext.advisor.tiers`; only Claude has defaults). **Start Task…** opens each in its own branch and folder, with the brief. A task's session reports its result with the MCP tool `report_task_result`, and **Collect Task Results** checks every result against git (commits, changed files, acceptance criteria, evidence, contract changes, stray plan files) and writes one report. **Accept Task**, **Remove Task Folder…** and an opt-in **Run checks** (`carrycontext.tasks.checkCommands`).
+- **Placing new chats.** A new Claude, Codex or Gemini chat gets one notification with where it probably belongs: the chat it continues or the task it is part of, with reasons. A tag in its first message links it at once. **Place Unplaced Chats…**, **Place a Chat…**, **Undo Placement**, an **Unplaced chats** group in the panel, `@carrycontext /place`, and the MCP tools `suggest_placement` and `link_session`. `carrycontext.lineage.placement` is `ask`, `auto` or `off`.
+- **Storage tiers.** Earlier versions of a handoff are compressed, then deleted as they age; finished branches are archived into one file each; `carrycontext.storage.maxMB` keeps the store under a limit. Each session's latest handoff is never removed. **Show Storage Use** and **Clean Up Now** (which shows what it will change first). A year of heavy use (5,000 sessions with 10 versions each, about 450 MB as saved) takes about 35 MB.
+- **Graph compaction.** The graph keeps one node per session's handoffs, not one per version, rotates its log into compressed segments and loads from a snapshot: 5,000 sessions with about 24,000 edges take under 10 MB (they took 69.7 MB) and load in about 15 ms. The first import is about four times faster.
+- Two walkthrough steps (lineage, chat), and a test that every command in `package.json` is registered and every registered command is in `package.json`.
+
+### Changed
+
+- **Search after a change is about nine times faster** on a large store: an unchanged session is no longer tokenized again when one handoff changes (5,000 sessions: 830 ms to 95 ms).
+- The MCP server has four more tools (`get_lineage`, `suggest_placement`, `link_session`, `report_task_result`), each switchable under `carrycontext.mcp.tools`.
+- The settings `carrycontext.chat.model`, `advisor.tiers`, `tasks.*`, `lineage.*` and `storage.*` are user-only.
+
+### Fixed
+
+- **Open handoff and Copy handoff** read handoffs the storage tiers compressed or archived (they read them as plain files).
+- A task result no longer folds into its session's handoff node.
+- **Collect Task Results** no longer reports a test file it cites as `test/x.test.js:12` as missing (the path was cut before its extension), understands `*` patterns in the files a result lists, and counts a criterion that plan.json records as decided by the user as met, saying so.
+- The chat reads a session's handoff in an archived branch.
+
+### Upgrading
+
+- **Update every window of a project together.** The graph format changed (one handoff node per session, a rotated log). An older CarryContext (0.12.x installed in another window, or a hook or MCP server started from it) reading the graph sees only its live log.
+- If a process crashes while it holds `graph/graph.jsonl.lock`, the next write waits up to 30 seconds.
+- `engines.vscode` stays `^1.85.0`. The Chat view and language-model API need VS Code 1.91; each is checked at run time, and without them the panel chat still answers.
+
 ## [0.12.0] - 2026-11-29
 
 ### Added
@@ -248,7 +280,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 - First release: Compact All, Claude Code hooks (PreCompact, SessionEnd, SessionStart), `/compact-all` command, named handoffs, sidebar panel, status bar menu, Switch To Provider for Claude Code, Codex, Gemini CLI, Copilot and Cursor, optional LLM summarizers (Anthropic, OpenAI, Gemini, Ollama, OpenAI-compatible).
 
-[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.9.0...v0.10.0

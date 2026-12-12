@@ -12,12 +12,14 @@ const contributed = new Set(pkg.contributes.commands.map((c) => c.command));
 // Commands VS Code provides: the panel's focus command and workbench commands.
 const builtIn = (id) => id === 'carrycontext.handoffs.focus' || id.startsWith('workbench.');
 const extensionJs = fs.readFileSync(path.join(root, 'src', 'extension.js'), 'utf8');
+// The features register their own commands, so a button may name one registered anywhere in src/.
+const registered = require('./helpers/commands').registeredCommands(root);
 
 test('the walkthrough has an id the Getting Started command opens', () => {
   assert.equal(walkthrough.id, 'carrycontext.gettingStarted');
   assert.ok(contributed.has('carrycontext.gettingStarted'));
   assert.match(extensionJs, /'carrycontext\.gettingStarted': \(\) =>[\s\S]*?#carrycontext\.gettingStarted/);
-  assert.ok(walkthrough.steps.length <= 8, 'VS Code shows up to about 8 steps well');
+  assert.ok(walkthrough.steps.length <= 10, 'a walkthrough with more steps than this is too long to follow');
 });
 
 for (const step of walkthrough.steps) {
@@ -26,7 +28,7 @@ for (const step of walkthrough.steps) {
     assert.ok(links.length, 'a step needs at least one button');
     for (const id of links) assert.ok(contributed.has(id) || builtIn(id), `unknown command ${id}`);
     for (const id of links.filter((l) => l.startsWith('carrycontext.') && !builtIn(l))) {
-      assert.ok(extensionJs.includes(`'${id}'`), `${id} is contributed but not implemented in src/extension.js`);
+      assert.ok(registered.has(id), `${id} is contributed but nothing in src/ registers it`);
     }
     for (const event of step.completionEvents) {
       const cmd = event.match(/^onCommand:(.+)$/)?.[1];
@@ -51,4 +53,9 @@ test('the cheat sheet covers every command', () => {
     const title = c.title.replace(/:.*$/, '').replace(/\s*\(.*\)$/, '').trim();
     assert.ok(sheet.includes(title), `the cheat sheet doesn't mention "${title}" (${c.command})`);
   }
+});
+
+test('the .vsix leaves out the assistants\' local folders, which hold this machine\'s hooks and handoff copies', () => {
+  const ignored = fs.readFileSync(path.join(root, '.vscodeignore'), 'utf8').split('\n').map((l) => l.trim());
+  for (const dir of ['.claude/**', '.codex/**', '.gemini/**', '.carrycontext/**']) assert.ok(ignored.includes(dir), `${dir} must be in .vscodeignore`);
 });

@@ -14,6 +14,7 @@ const path = require('path');
 const { catalog } = require('../catalog');
 const { storeDir } = require('../config');
 const { readText, rel } = require('../util');
+const { readHandoffText } = require('../pack');
 const { sanitize } = require('../sanitize');
 const { redactSecrets } = require('../../security/secrets');
 const { searchIndex, tokenize } = require('../search');
@@ -262,7 +263,7 @@ function gatherContext({ cwd, config, index, question, history = [], budget, sma
       return add({ tag, kind, title: clean(doc.title, cwd, config), file: doc.handoffFile, doc, words: matched, notes: [], body: bodyOf(text) });
     }
     const tag = tagger.ofDoc(doc);
-    const handoff = doc.handoffFile ? bodyOf(readText(doc.handoffFile) || '') : '';
+    const handoff = doc.handoffFile ? bodyOf(readHandoffText(doc.handoffFile) || '') : ''; // plain, compressed or archived
     const title = [doc.title, doc.providers.join('+'), doc.branch, dateOf(doc.at)].filter(Boolean).join(' · ');
     return add({ tag, kind: 'session', title: clean(title, cwd, config), file: doc.handoffFile, doc, words: matched, notes: [], body: [handoff, doc.raw].filter(Boolean).join('\n\n') });
   };

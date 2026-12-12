@@ -23,6 +23,7 @@ CarryContext carries what an AI coding session knew into the next one, in any as
 | **Search** | Typo-tolerant search over every chat and `.carrycontext` file; **Ask AI** answers from the matches | search box in the panel · **Find Handoff…** | |
 | **Decision log** | Append-only, hash-chained record of every decision; flags any later edit | **Show Decision Log** | `decisions [--verify] [--json]` |
 | **Lineage** | A git-graph of which chat continued, split from or merged into which, and its task and plan; filter it, or open a handoff from a node | **Show Lineage** · a session's row in the panel (Continued from, Continued in, Task, Related) | |
+| **CarryContext chat** | Ask about this project: its handoffs, decisions, lineage, task briefs and results, with citations by tag. The model has no tools and runs nothing; every answer names the model that wrote it | `@carrycontext` in the Chat view (`/ask` · `/lineage <tag>` · `/plan <goal>` · `/collect` · `/place`) · **Ask AI** in the panel's search box | |
 | **Placing new chats** | Suggests where each new chat belongs (the chat it continues, or its task), with reasons, in one notification you can ignore; a tag in the first message links it at once | the notification's **Continue It** · **Part of …** · **Choose…** · **Keep as New** · **Unplaced chats** in the panel · **Place Unplaced Chats…** · **Place a Chat…** (a web chat by its https link) · **Undo Placement** · `@carrycontext /place` | |
 | **MCP server** | Tools for assistants: `get_handoff`, `list_handoffs`, `search_handoffs`, `search_decisions`, `get_lineage`, `list_projects` (read-only), `suggest_placement` and `link_session` (record a link the user agreed to), and `report_task_result` (writes a task's result.md in the store) | **Connect Assistants to the MCP Server…** | `mcp` · `mcp setup\|remove <assistant>` · `mcp status` |
 | **PR descriptions** | "Why these changes": goal, decisions, checks, open steps; copy it or save it as a git note | **PR Description From Handoff…** | `pr-body [--git-note]` |
@@ -53,6 +54,9 @@ Search `carrycontext` in Settings. **User-only** settings can't be set by a proj
 | PR descriptions | `prNotes.sections`, `prNotes.maxChars`, `prNotes.notesRef` | |
 | Usage | `usage.showCost`, `usage.prices`, `usage.machineWatts`, `usage.electricityPrice` | |
 | Stories | `stories.branchPattern` | |
+| Chat | `chat.model` (`auto`, `vscode-lm`, `summarizer`, `apple`, `ollama`) | ✅ |
+| Lineage | `lineage.placement` (`ask`, `auto`, `off`), `lineage.placementAutoThreshold`, `lineage.placementRerank` | ✅ |
+| Storage | `storage.compressAfterDays`, `storage.keepVersionsDays`, `storage.maxMB` | ✅ |
 | Task plans | `advisor.tiers` (model and effort per tier and provider; only Claude has defaults), `tasks.passModel`, `tasks.checkCommands` | ✅ |
 
 ## For security reviewers

@@ -124,7 +124,7 @@ function evidenceOf(text, isTop) {
   const ev = text.includes('evidence:') ? text.slice(text.indexOf('evidence:')) : text;
   const names = [...ev.matchAll(/"([^"\n]{8,}?)"(?=[\s,;.)]|$)|“([^”\n]{8,}?)”/g)].map((m) => (m[1] || m[2]).trim());
   const lines = [...ev.matchAll(/(?<![\w/~.])((?:[\w.-]+\/)*[\w.-]+\.[A-Za-z]{1,6}):(\d+)(?:-\d+)?\b/g)].map((m) => ({ file: m[1], line: Number(m[2]) }));
-  const paths = [...ev.matchAll(/(?<![\w/~.:])((?:[\w.-]+\/)+[\w.-]+\.[A-Za-z]{1,6})(?![\w/:])/g)].map((m) => m[1]).filter((p) => isTop(p) && !lines.some((l) => l.file === p));
+  const paths = [...ev.matchAll(/(?<![\w/~.:])((?:[\w.-]+\/)+[\w.-]+\.[A-Za-z]{1,6})(?![\w/:]|\.\w)/g)].map((m) => m[1]).filter((p) => isTop(p) && !lines.some((l) => l.file === p));
   return { names: [...new Set(names)], lines, paths: [...new Set(paths)] };
 }
 
@@ -143,6 +143,29 @@ function claimedFiles(result) {
     for (const t of ticks.slice(1)) out.push(t.includes('/') ? t : `${dir}${t}`);
   }
   return [...new Set(out.filter((f) => f && !f.startsWith('.carrycontext/')))];
+}
+
+/**
+ * Whether a claimed path covers a changed file: the same file, a folder (ends in "/"), or a pattern
+ * with `*` (any characters but "/") or `**` (any characters at all), as in `evals/cases/*.json`.
+ * @param {string} claim
+ * @param {string} file
+ */
+function covers(claim, file) {
+  if (claim === file || (claim.endsWith('/') && file.startsWith(claim))) return true;
+  if (!claim.includes('*')) return false;
+  // `**/` is any number of folders, including none; `**` alone any characters; `*` any characters but "/".
+  const re = claim.split(/(\*\*\/|\*\*|\*)/).map((part) => (part === '**/' ? '(?:.*/)?' : part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('');
+  return new RegExp(`^${re}${claim.endsWith('/') ? '.*' : '$'}`).test(file); // a pattern ending in "/" is a folder
+}
+
+const STOP = new Set(['that', 'this', 'with', 'from', 'have', 'will', 'been', 'were', 'than', 'then', 'them', 'they', 'their', 'there', 'which', 'when', 'what', 'into', 'counts', 'count', 'criterion']);
+const significant = (t) => new Set((t.toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter((w) => !STOP.has(w)));
+
+/** How many significant words (4 letters or more) two texts share. */
+function sharedWords(a, b) {
+  const other = significant(b);
+  return [...significant(a)].filter((w) => other.has(w)).length;
 }
 
 /** How many acceptance criteria a brief lists. */
@@ -221,9 +244,8 @@ function checkTask(cwd, entry, task, { base }) {
   if (!branchThere && !commits.length) checks.push({ name: 'files', mark: WARN, text: `can't compare: the branch ${task.branch} is gone and no commits are listed` });
   else if (!actual.size && !claimed.length) checks.push({ name: 'files', mark: WARN, text: 'no changed files claimed or found' });
   else {
-    const covers = (c) => actual.has(c) || (c.endsWith('/') && [...actual].some((a) => a.startsWith(c)));
-    const missing = claimed.filter((c) => !covers(c));
-    const unlisted = [...actual].filter((a) => !claimed.some((c) => c === a || (c.endsWith('/') && a.startsWith(c))) && !a.startsWith('.carrycontext/'));
+    const missing = claimed.filter((c) => ![...actual].some((a) => covers(c, a)));
+    const unlisted = [...actual].filter((a) => !claimed.some((c) => covers(c, a)) && !a.startsWith('.carrycontext/'));
     const mark = missing.length ? FAIL : unlisted.length ? WARN : OK;
     const parts = [`${plural(claimed.length, 'file')} claimed, ${actual.size} changed${branchThere ? ` in ${base}...${task.branch}` : ' by the listed commits'}`];
     if (missing.length) parts.push(`claimed but not changed: ${missing.slice(0, 8).map((m) => `\`${m}\``).join(', ')}${missing.length > 8 ? ', …' : ''}`);
@@ -237,7 +259,14 @@ function checkTask(cwd, entry, task, { base }) {
   if (!result.acceptance.length) checks.push({ name: 'acceptance', mark: FAIL, text: 'no acceptance criteria listed' });
   else if (unmet.length) {
     const decided = Array.isArray(task.decisions) ? task.decisions.filter((d) => typeof d === 'string').map((d) => `plan.json records a decision: ${clip(d, 300)}`) : [];
-    checks.push({ name: 'acceptance', mark: FAIL, text: `${plural(unmet.length, 'criterion', 'criteria')} not met`, details: [...unmet.map((a) => clip(a.text.split('\n')[0])), ...decided] });
+    // A criterion that wasn't met counts as met when a decision recorded in plan.json is about it
+    // (they share at least two significant words); a decision about something else doesn't.
+    const decisions = Array.isArray(task.decisions) ? task.decisions.filter((d) => typeof d === 'string') : [];
+    const aboutIt = (a) => decisions.some((d) => sharedWords(d, a.text) >= 2);
+    if (unmet.every(aboutIt) && !(wanted && result.acceptance.length < wanted)) {
+      const total = result.acceptance.length;
+      checks.push({ name: 'acceptance', mark: OK, text: `${total - unmet.length} of ${total} met, ${unmet.length} by a decision of the user`, details: [...unmet.map((a) => clip(a.text.split('\n')[0])), ...decided] });
+    } else checks.push({ name: 'acceptance', mark: FAIL, text: `${plural(unmet.length, 'criterion', 'criteria')} not met`, details: [...unmet.map((a) => clip(a.text.split('\n')[0])), ...decided] });
   }
   else if (wanted && result.acceptance.length < wanted) checks.push({ name: 'acceptance', mark: WARN, text: `all ${result.acceptance.length} listed are met, but the brief has ${wanted}` });
   else checks.push({ name: 'acceptance', mark: OK, text: `${result.acceptance.length} of ${result.acceptance.length} met` });
@@ -375,4 +404,4 @@ function checkCommands(folder, configured = []) {
 /** The plans worth collecting first: active ones, newest first. */
 const activePlans = (cwd) => listPlans(cwd).filter((e) => e.plan.status !== 'done' && e.plan.status !== 'superseded').sort((a, b) => String(b.plan.created).localeCompare(String(a.plan.created)));
 
-module.exports = { OK, WARN, FAIL, NONE, collect, checkTask, renderReport, writeReport, summaryLine, checkCommands, evidenceOf, findTest, fitsTemplate, claimedFiles, activePlans, taskFolder, TaskError };
+module.exports = { OK, WARN, FAIL, NONE, covers, collect, checkTask, renderReport, writeReport, summaryLine, checkCommands, evidenceOf, findTest, fitsTemplate, claimedFiles, activePlans, taskFolder, TaskError };

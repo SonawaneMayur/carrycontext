@@ -46,6 +46,8 @@ const MAX_STORE_DEPTH = 6;
 const chatCache = new Map();
 /** @type {Map<string, {stamp: string, text: string, words?: Set<string>}>} */
 const fileCache = new Map();
+/** A saved session's finished document, kept while its files, header and chat text are unchanged: after one change only that session is tokenized again. */
+let sessionDocs = new Map();
 
 const tokenize = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2 && w.length <= 40);
 
@@ -180,12 +182,21 @@ async function buildIndex(cwd, sources) {
       if (doc) byId.set(doc.id, { ...doc });
     }
   }
+  const kept = new Map();
   for (const branch of catalog(cwd)) {
     for (const s of branch.sessions) {
       // The newest handoff and every earlier version of it.
       const files = [...new Set([s.file, ...s.versions.map((v) => v.file)])];
-      const text = joinTexts(files);
       const chat = byId.get(s.key);
+      const memo = `${s.key}\0${branch.name}`;
+      const sig = [...files.map((f) => (cachedText(f), fileCache.get(f)?.stamp)), s.title, s.description, s.at, s.providers?.join(','), chat?.raw?.length ?? -1, chat?.at, chat?.title, chat?.branch].join('|');
+      const before = sessionDocs.get(memo);
+      if (before && before.sig === sig && before.chatRaw === chat?.raw) {
+        byId.set(s.key, before.doc);
+        kept.set(memo, before);
+        continue;
+      }
+      const text = joinTexts(files);
       if (chat?.handoffFile) {
         // The same chat saved on another branch: its text counts, the newest handoff stays.
         byId.set(s.key, finish({ ...chat, files: [...chat.files, ...files], raw: `${chat.raw}\n\n${text}` }));
@@ -207,8 +218,10 @@ async function buildIndex(cwd, sources) {
       } else {
         byId.set(s.key, finish({ id: s.key, title: s.title, description: s.description, branch: branch.name, providers: s.providers, at: s.at, handoffFile: s.file, files, raw: text }));
       }
+      kept.set(memo, { sig, chatRaw: chat?.raw, doc: /** @type {Doc} */ (byId.get(s.key)) });
     }
   }
+  sessionDocs = kept; // sessions that are gone drop out
   // Everything else in .carrycontext: copies of a handoff (the latest handoff.md, per-branch
   // copies, the inbox) join their session; other files are results of their own.
   const known = new Set([...byId.values()].flatMap((d) => d.files));

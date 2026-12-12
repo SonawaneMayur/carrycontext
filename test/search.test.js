@@ -242,3 +242,23 @@ test('SearchView without a folder says so', async () => {
   await send({ type: 'search', q: 'x' });
   assert.match(posted.find((m) => m.type === 'error').text, /Open a folder/);
 });
+
+test('after one handoff changes, the index doesn\'t tokenize unchanged sessions again and finds the new text', async () => {
+  const { cwd, handoff } = await project();
+  const before = await s.buildIndex(cwd, SOURCES);
+  const again = await s.buildIndex(cwd, SOURCES);
+  const byId = (index) => new Map(index.docs.map((d) => [d.id, d]));
+  const saved = [...byId(before)].filter(([id, d]) => d.handoffFile && !id.startsWith('file:'));
+  assert.ok(saved.length >= 1);
+  for (const [id, doc] of saved) assert.equal(byId(again).get(id).words, doc.words, `${id} isn't tokenized again when nothing changed`);
+
+  fs.appendFileSync(handoff, '\nThe flamingo migration is next.\n');
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(handoff, later, later);
+  const after = await s.buildIndex(cwd, SOURCES);
+  const hit = s.searchIndex(after, 'flamingo');
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].doc.title, 'Payments page');
+  assert.notEqual(byId(after).get(hit[0].doc.id).words, byId(before).get(hit[0].doc.id).words, 'the changed session is tokenized again');
+  assert.deepEqual(s.searchIndex(before, 'flamingo'), [], 'the earlier index is unchanged');
+});

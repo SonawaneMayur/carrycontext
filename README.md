@@ -53,6 +53,11 @@ To package it: `npx @vscode/vsce package`, then install the `.vsix` file.
 | **PR Description From Handoff…** | The goal, decisions and checks behind this branch, to paste into a pull request or save as a git note (see [PR descriptions](#pr-descriptions-from-the-handoff)) |
 | **Check for Leaked Secrets…** | Look for keys, tokens and passwords in assistant chat logs and CarryContext files; read-only (see [Secret audit](#secret-audit)) |
 | **Connect Assistants to the MCP Server…** | Let Claude Code, Gemini CLI, Copilot or Codex read handoffs and decisions through tools (see [MCP server](#mcp-server)) |
+| **Show Lineage** | A map of which chat continued, split from or merged into which, with its task and plan (see [Lineage](#lineage-resume-chat-tasks-and-placement)) |
+| **Resume Session…** / **Copy Tag** / **Copy Session ID** | Reopen the original chat in the assistant that ran it, or copy what identifies it |
+| **Plan Tasks…** / **Start Task…** / **Collect Task Results** / **Accept Task** / **Remove Task Folder…** | Split a goal into tasks with a recommended model and effort each, work each in its own folder, then check the results against git |
+| **Place a Chat…** / **Place Unplaced Chats…** / **Undo Placement** | Say which chat a new chat continues, or which task it is part of |
+| `@carrycontext` in the Chat view | Ask about this project's handoffs, decisions, lineage and tasks, with citations; `/lineage`, `/plan`, `/collect`, `/place` |
 | **Show Usage Report / Export Usage as CSV…** | Tokens, models, active time and estimated cost by branch, session, model, day and question, from the logs on your computer (see [Usage stats](#usage-stats)) |
 
 The status bar shows how long ago the handoff was updated. Click it to switch provider.
@@ -70,6 +75,19 @@ The CarryContext icon in the Activity Bar opens a panel:
 - **Recent conversations:** each assistant's newest sessions; click one to create a handoff from it.
 
 At the top: **Find Handoff** (🔍), **Compact All**, **Switch To Provider**, a filter that shows only the current branch, and refresh.
+
+## Lineage, resume, chat, tasks and placement
+
+Every session, task and plan gets a short **tag** (`cc-xxxxxx`), written in its handoff next to the session's full id. Tags never change. CarryContext records which chat continued, split from or merged into which in a small graph on your computer, `.carrycontext/graph/`, shared by every story folder of the project. It uses no database and sends nothing anywhere. The contract is in [docs/LINEAGE.md](docs/LINEAGE.md).
+
+- **Lineage.** **Show Lineage** (or the branch icon in the panel's title bar) draws the graph like a git log: sessions in a lane per branch, tasks and plans beside them. Filter by branch, provider, kind or topic; click a node to open its handoff, resume it or copy its tag. A session's row in the panel lists **Continued from**, **Continued in**, **Task** and **Related**. Assistants read the same through the MCP tool `get_lineage`.
+- **Resume.** The ▶ on a session row, a CodeLens above a handoff's **Tag** line, **Resume Session…** and the link `vscode://sonawanemayur.carrycontext/resume?tag=cc-xxxxxx` reopen the original chat (`claude --resume …`, `codex resume …`) in the folder it ran in. A link shows the exact command and asks first. If the chat can't be resumed (its transcript is gone, the CLI isn't installed), you are offered a new chat from its handoff instead.
+- **Chat.** In VS Code's Chat view, `@carrycontext` answers from your handoffs, decisions, lineage, task briefs and results, and cites each fact by tag. The panel's **Ask AI** is the same chat. `carrycontext.chat.model` picks the model: `auto` takes the first that works (the chat's own model, VS Code's language models, your summarizer, Apple on-device, Ollama), and every answer says which wrote it. The model has no tools and can't run anything. Needs VS Code 1.91 for the Chat view; without it the panel still answers.
+- **Tasks.** **Plan Tasks…** (or `@carrycontext /plan <goal>`) splits a goal into tasks and recommends a model and effort for each by rules, with the reason: how much it touches, whether it changes a format others rely on, security, how many tasks depend on it. Review the proposal, then **Start Task…** opens each in its own branch and folder. A finished task reports its result (the MCP tool `report_task_result`), and **Collect Task Results** checks every result against git (its commits, its changed files, its acceptance criteria and their evidence) and writes one report. Nothing runs unless you click **Run checks**. Only Claude has default models; set Codex and Gemini yourself in `carrycontext.advisor.tiers`.
+- **Placement.** When a new chat starts, CarryContext suggests what it continues or which task it is part of, in one notification you can ignore: **Continue It**, **Part of …**, **Choose…** or **Keep as New**. A tag in the chat's first message (a resume prompt or a pasted handoff) links it at once. `carrycontext.lineage.placement` is `ask` (default), `auto` (links only above `carrycontext.lineage.placementAutoThreshold`) or `off`. Chats nothing has placed appear under **Unplaced chats**, and **Undo Placement** reverses the last link.
+- **Storage.** Earlier handoff versions are compressed and then deleted as they age, finished branches are archived, and the graph's log is rotated into compressed segments, so a year of use (5,000 sessions) takes about 35 MB plus under 10 MB of graph, instead of about 450 MB. See [Storage](#storage).
+
+**Upgrading.** The graph format changed in this release: an older CarryContext (an installed 0.12.x, or a hook or MCP server started from it) that reads a graph from this version sees only its live log. Update every window of a project together. If a process crashes while writing, `graph/graph.jsonl.lock` can make the next write wait up to 30 seconds before it goes on.
 
 ## Usage stats
 
@@ -210,6 +228,10 @@ Any assistant that speaks the [Model Context Protocol](https://modelcontextproto
 | `search_handoffs` | Saved handoffs containing every word of a query, with the text around it |
 | `search_decisions` | Decisions from the log, typo-tolerant, with whether the log is intact |
 | `list_projects` | The projects this server may read |
+| `get_lineage` | Where a session came from and what came of it: its parents, children, task and plan, by tag, session id or edited file |
+| `suggest_placement` | Where a new chat probably belongs, with the reasons (read-only) |
+| `link_session` | Records a link between chats that you agreed to (writes the lineage graph only) |
+| `report_task_result` | A task's session reports its result; writes that task's `result.md` in the plan's store and nothing else |
 
 **Connect Assistants to the MCP Server…** (or `carrycontext mcp setup <assistant>`) connects one assistant at a time:
 
@@ -460,6 +482,13 @@ src/core/summarize.js      heuristic + LLM summaries, transcript condensing
 src/core/claudeHooks.js    hook script, settings.local.json merge, /compact-all, inbox
 src/core/decisions.js      append-only, hash-chained decision log per branch; verify, search
 src/core/prnote.js         "why these changes" for pull requests; git notes
+src/core/graph/*.js        the lineage graph: tags, records, store, layout, import (no vscode import)
+src/core/resume.js         what resuming a session runs, and when it can't
+src/core/chat/*.js         the CarryContext chat: retrieval, prompt, model choice, citations
+src/core/tasks/*.js        task plans, results, the collected report; src/core/advisor.js picks model and effort
+src/core/placement/*.js    where a new chat belongs: detection, scoring, recording
+src/core/storage.js        the storage tiers: compress, delete, archive, size limit
+src/features/*.js          the VS Code side of lineage, resume, chat, tasks, placement and storage
 src/core/launcher.js       shell code that finds Node for scripts assistants run (hooks, MCP)
 src/mcp/protocol.js        JSON-RPC over stdio (MCP transport)
 src/mcp/server.js          MCP handlers: settings per call, allowlist, argument checks, sanitized results
@@ -495,7 +524,7 @@ If you use CarryContext in research, a write-up, or a derived project, please cr
   author  = {Sonawane, Mayur},
   title   = {CarryContext: AI Session Handoffs},
   year    = {2026},
-  version = {0.12.0},
+  version = {0.13.0},
   url     = {https://github.com/SonawaneMayur/carrycontext},
   license = {MIT}
 }

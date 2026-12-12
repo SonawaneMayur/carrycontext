@@ -496,3 +496,49 @@ openGraph(cwd, { engine: 'sqlite' });
 ```
 
 `read()` must give the same `Model` as replaying every record ever appended, in order, with `new Model().apply(record)` (up to what a lean snapshot leaves out of removed nodes). `Model.toJSON()` / `Model.fromJSON()` save and restore a fold, `Model.compact()` drops from memory what `toJSON()` leaves out, and the snapshot test in [graph.test.js](../test/graph.test.js) shows how to check an engine.
+
+## Resuming a session
+
+Code: [core/resume.js](../src/core/resume.js) (what to run, with no `vscode` import) and [features/resume.js](../src/features/resume.js) (the VS Code side). Every way in goes through one function, so each asks the same questions and falls back the same way.
+
+- **Ways in:** the ▶ on a session row in the panel and in the lineage panel's detail strip; a CodeLens above a handoff's `Tag` and `Session IDs` lines; **Resume Session…** (asks for a tag); and the link `vscode://sonawanemayur.carrycontext/resume?tag=cc-xxxxxx`. **Copy Tag** and **Copy Session ID** copy what a resume needs.
+- **What runs:** the provider's own `resume` entry (`claude --resume <id>`, `codex resume <id>`), typed into a new terminal whose folder is the one the session ran in (a story folder is found through the main checkout). The id must look like a session id. Nothing runs through a shell, and nothing runs unseen.
+- **A link asks first,** showing the exact command and folder. The link may carry only a tag: any other parameter makes it invalid.
+- **When it can't:** no tag in the graph, the CLI isn't on `PATH`, the folder is gone, or the provider deleted the transcript (`resume.exists`). The reason is shown and a new chat from the session's handoff is offered instead.
+- **Provider contract:** `resume: { terminal, idPattern, check, exists? }`. Claude checks `~/.claude/projects/<folder>/<id>.jsonl`; Codex looks for a `rollout-*-<id>.jsonl` under `sessions/`. A provider without a `resume` entry has no ▶.
+
+## The CarryContext chat
+
+Code: [core/chat/](../src/core/chat/) (retrieval, prompt, model choice, citations: no `vscode` import), [features/chat.js](../src/features/chat.js) (the `@carrycontext` participant) and [searchView.js](../src/searchView.js) (the panel thread, **Ask AI**). Both surfaces call `ask()`.
+
+- **What it answers from:** excerpts of handoffs, the decision log, lineage (which chat continued which) and task briefs and results. Excerpts are cut where the question's words meet, redacted, and fitted to the model's budget (8,000 characters for Apple's on-device model, 30,000 at most for any other).
+- **Which model** (`carrycontext.chat.model`, user setting): `auto` takes the first that works: the chat request's own model, a model from VS Code's language-model API, the configured summarizer (with its key), Apple on-device, then Ollama on localhost (a 500 ms check). The other values allow only that one. Every answer says which model wrote it; with no match it says so and names no model.
+- **Safety:** the model has no tools and its reply is only text. A citation becomes a link only when its tag belongs to an excerpt this answer was given, and the link's target comes from that excerpt. A made-up tag stays text; Markdown links in a reply are turned into plain text; an excerpt that gives orders is quoted data, not instructions. Prompts and answers are never logged.
+- **Commands in the participant:** `/ask` (the default), `/lineage <tag>` (reads the graph, no model), `/plan <goal>`, `/collect [plan]` and `/place [tag]`. Those three are registered by their features through `registerChatCommand`.
+- **Older VS Code:** the chat and language-model APIs arrived in 1.91. Each is checked at run time; without them the participant isn't registered and the panel thread still answers with another model. The minimum stays `^1.85.0` (decision of 2026-12-11).
+- **Known limit:** a question quoted in a task brief can outrank the handoff that answers it. Ask in other words, or cite the tag.
+
+## Task plans, the advisor and results
+
+Code: [core/tasks/](../src/core/tasks/), [core/advisor.js](../src/core/advisor.js), [features/tasks.js](../src/features/tasks.js) and the MCP tool [tools/tasks.js](../src/mcp/tools/tasks.js). A plan is files in `<store>/tasks/<plan-id>/`: `plan.json` (the data, which wins), `README.md`, a folder per task with its `brief.md` and, once it reports, `result.md`, and the plan's `report.md`. The plan, its tasks and the sessions that work on them are graph nodes (`plan`, `task`), joined by `part_of`.
+
+- **Plan Tasks…** (or `/plan <goal>`) asks the chat's model to split a goal into tasks (checked against a schema, retried once), adds the advisor's recommendation to each, and shows the proposal before anything is written.
+- **The advisor** gives each task a tier by rules, never by a model: files and modules touched, data formats and contracts changed, security, how many tasks depend on it, open questions. Light is 0 to 1 points, standard 2 to 3, deep 4 or more; documentation-only work is light unless it changes a contract or touches security. `carrycontext.advisor.tiers` maps tiers to a model and effort per provider. Only Claude has defaults: other providers' model names are never guessed, and the reason is shown with each recommendation.
+- **Start Task…** makes the task's branch and folder (as stories do), seeds the new branch's handoff with the task's brief and opens it. With `carrycontext.tasks.passModel` it starts `claude --model … --effort …` with the recommendation.
+- **A task finishes** by writing `result.md` (the MCP tool `report_task_result` writes it into the store, never into the task's folder). **Collect Task Results** (or `/collect`) reads git and the plan files, runs no project code, and writes `report.md`: for each task whether the result exists, its commits are on the branch, its changed files match git, every acceptance criterion is met with evidence that exists, contract changes are flagged for the tasks that depend on them, the order was respected, and no plan files were left in the task's folder or branch. A criterion the plan records as accepted by a user decision shows with that decision. **Run checks** (a button, never automatic) types the checks into a visible terminal in each folder (`carrycontext.tasks.checkCommands`).
+- **Accept Task** (for a `done` task) sets it to `accepted` in plan.json, the README table and its brief together, and marks the tasks whose needs are now all accepted `ready`; merging stays yours. **Remove Task Folder…** removes a finished task's worktree after the same stray-file search, and after you confirm.
+- **In the graph:** reporting a result links it to its task, and a result never folds into its session's handoff node.
+
+## Scale
+
+`test/scale.test.js` builds a store of 5,000 sessions with 10 versions each, about 24,000 edges and 2 plans, runs the storage tiers, and checks what people wait for. Measured on an M-series Mac (the test's limits are the brief's, and the figures are printed):
+
+| | Measured | Limit |
+|---|---|---|
+| Catalog and graph load (best of 3) | about 15 ms | 500 ms |
+| Search index after one handoff changes | about 95 ms (the first build, 1.1 s) | 300 ms |
+| Store without the graph | 35.3 MB (450 MB as saved) | 40 MB |
+| Graph (live log and snapshot) | 9.7 MB | 10 MB |
+| Sessions neither placed nor in `unplaced()` | 0 | 0 |
+
+Search keeps each session's finished document while its files are unchanged (`sessionDocs` in [core/search.js](../src/core/search.js)), so one change tokenizes one session instead of all of them. Before that it took about 830 ms. [Storage](#removed-handoffs-the-storage-tiers) measures size on its own.

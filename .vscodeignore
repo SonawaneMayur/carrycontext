@@ -11,3 +11,6 @@ evals/**
 .vscode-test/**
 node_modules/**
 package-lock.json
+.claude/**
+.codex/**
+.gemini/**

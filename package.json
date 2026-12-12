@@ -2,7 +2,7 @@
   "name": "carrycontext",
   "displayName": "CarryContext: AI Session Handoffs",
   "description": "Never lose AI coding context. Automatic, verified, per-branch handoffs between Claude Code, Codex, Gemini CLI, Copilot and Cursor. Private by design.",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "preview": true,
   "publisher": "sonawanemayur",
   "author": {
@@ -1035,6 +1035,29 @@
             },
             "completionEvents": [
               "onCommand:carrycontext.auditSecrets"
+            ]
+          },
+          {
+            "id": "lineage",
+            "title": "See where each chat came from",
+            "description": "Which chat continued, split from or merged into which, and one click to resume it.\n[Show Lineage](command:carrycontext.showLineage)\n[Show the CarryContext Panel](command:carrycontext.handoffs.focus)",
+            "media": {
+              "markdown": "media/walkthrough/9-lineage.md"
+            },
+            "completionEvents": [
+              "onCommand:carrycontext.showLineage"
+            ]
+          },
+          {
+            "id": "chat",
+            "title": "Ask your project",
+            "description": "Ask @carrycontext about your handoffs, decisions and tasks, with citations.\n[Open the Chat](command:workbench.action.chat.open?%5B%7B%22query%22%3A%22%40carrycontext%20%22%2C%22isPartialQuery%22%3Atrue%7D%5D)\n[Plan Tasks…](command:carrycontext.planTasks)",
+            "media": {
+              "markdown": "media/walkthrough/10-chat.md"
+            },
+            "completionEvents": [
+              "onCommand:workbench.action.chat.open",
+              "onCommand:carrycontext.planTasks"
             ]
           },
           {

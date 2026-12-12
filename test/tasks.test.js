@@ -32,7 +32,7 @@ const { extractJson, findCycles, planProblems, validatePlan, proposePlan, prepar
 const { outline, headerFields, sections, README_FIELDS, BRIEF_FIELDS, RESULT_FIELDS, waves } = require('../src/core/tasks/render');
 const store = require('../src/core/tasks/store');
 const { reportResult, parseResult, adoptResults, RESULT_SCHEMA } = require('../src/core/tasks/results');
-const { collect, writeReport, renderReport, summaryLine, checkCommands, evidenceOf, fitsTemplate, OK, WARN, FAIL, NONE } = require('../src/core/tasks/collect');
+const { covers, collect, writeReport, renderReport, summaryLine, checkCommands, evidenceOf, fitsTemplate, OK, WARN, FAIL, NONE } = require('../src/core/tasks/collect');
 const { findStrays, moveStray, removeTaskFolder, taskFolder } = require('../src/core/tasks/strays');
 const { claudeFlags, claudeCommand, startTask, takeStartCommand, taskStory } = require('../src/core/tasks/start');
 const { openGraph } = require('../src/core/graph/store');
@@ -527,6 +527,7 @@ test('evidence: test names in quotes (shortened with … or from a template), fi
   const isTop = (p) => ['src', 'test'].includes(p.split('/')[0]);
   const ev = evidenceOf('Done (evidence: graph.test.js "first open imports saved handoffs", `src/core/x.js:12`, src/core/y.js and ~/.claude/z.jsonl)', isTop);
   assert.deepEqual(ev, { names: ['first open imports saved handoffs'], lines: [{ file: 'src/core/x.js', line: 12 }], paths: ['src/core/y.js'] });
+  assert.deepEqual(evidenceOf('(test/tasks.test.js:404, an unknown tag; test/tasks.test.js:329)', isTop), { names: [], lines: [{ file: 'test/tasks.test.js', line: 404 }, { file: 'test/tasks.test.js', line: 329 }], paths: [] }, 'a file:line is not also taken for a path cut before its extension');
   assert.deepEqual(evidenceOf('“curly quoted name here” and storage.js:314', isTop), { names: ['curly quoted name here'], lines: [{ file: 'storage.js', line: 314 }], paths: [] });
   const t = '${count} nodes lay out in under ${limit} ms';
   assert.equal(fitsTemplate('1000 nodes lay out in under 100 ms', t, false), true);
@@ -876,4 +877,34 @@ test('a task window started with passModel runs claude; a result.md written by h
   assert.equal(readPlan(entry).tasks[0].status, 'done');
   for (const d of f.context.subscriptions) d.dispose?.();
   git(cwd, 'worktree', 'remove', '--force', res.story.folder);
+});
+
+test('a claimed path covers a file: the same file, a folder, or a pattern', () => {
+  assert.equal(covers('src/a.js', 'src/a.js'), true);
+  assert.equal(covers('src/', 'src/deep/a.js'), true);
+  assert.equal(covers('evals/cases/*.json', 'evals/cases/one.json'), true);
+  assert.equal(covers('evals/cases/*.json', 'evals/cases/sub/one.json'), false, '* stays in one folder');
+  assert.equal(covers('evals/**/*.json', 'evals/cases/sub/one.json'), true);
+  assert.equal(covers('evals/**/*.json', 'evals/one.json'), true, '** may be no folder at all');
+  assert.equal(covers('src/*/', 'src/deep/a.js'), true, 'a pattern ending in / is a folder');
+  assert.equal(covers('src/*/', 'lib/a.js'), false);
+  assert.equal(covers('evals/cases/*.json', 'evals/cases/one.jsonl'), false);
+  assert.equal(covers('src/a.js', 'src/b.js'), false);
+});
+
+test('a criterion the user decided in plan.json counts as met, and the report says so', { skip: !hasGit }, () => {
+  const cwd = project();
+  const entry = planIn(cwd, proposal({ tasks: [{ id: 'A', title: 'good', goal: 'x', scope: ['x'], outOfScope: [], files: [], needs: [], acceptance: ['works', 'export stays under 15 MB'], validation: [] }] }));
+  const a = entry.plan.tasks[0];
+  const sha = branchWith(cwd, a.branch, { 'src/a.js': 'A\n' });
+  reportResult(cwd, report(a.tag, { status: 'partial', changedFiles: [{ path: 'src/a.js', note: '' }], commits: [sha], acceptance: [{ criterion: 'works', met: true, evidence: 'src/a.js:1' }, { criterion: 'export stays under 15 MB', met: false, evidence: 'it is 40 MB' }] }));
+  const acceptance = () => collect(cwd, entry.plan.id).tasks[0].checks.find((x) => x.name === 'acceptance');
+  assert.equal(acceptance().mark, FAIL, 'without a decision it is not met');
+  const plan = readPlan(entry);
+  plan.tasks[0].decisions = ['The export size limit is revised: it stays under 40 MB.'];
+  fs.writeFileSync(path.join(entry.dir, 'plan.json'), JSON.stringify(plan, null, 2));
+  assert.deepEqual([acceptance().mark, acceptance().text], [OK, '1 of 2 met, 1 by a decision of the user']);
+  plan.tasks[0].decisions = ['Use Postgres for storage.'];
+  fs.writeFileSync(path.join(entry.dir, 'plan.json'), JSON.stringify(plan, null, 2));
+  assert.equal(acceptance().mark, FAIL, 'a decision about something else does not cover it');
 });
