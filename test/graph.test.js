@@ -7,6 +7,7 @@ const zlib = require('zlib');
 const path = require('path');
 const { spawn } = require('child_process');
 const { sandbox } = require('./helpers/env');
+const { within } = require('./helpers/timing');
 
 const env = sandbox();
 const { openGraph, registerEngine, graphDir } = require('../src/core/graph/store');
@@ -581,8 +582,8 @@ test('5,000 sessions and about 25,000 edges load in well under 300 ms', () => {
   const walked = time(() => snapped.result.walk(ids[4999], 'up', { depth: 100 }));
   assert.equal(walked.result.length, 100);
   test.diagnostic?.(`full replay ${replayed.ms.toFixed(0)} ms, from snapshot ${snapped.ms.toFixed(0)} ms`);
-  assert.ok(replayed.ms < 300, `full replay took ${replayed.ms} ms`);
-  assert.ok(snapped.ms < 300, `loading from the snapshot took ${snapped.ms} ms`);
+  assert.ok(replayed.ms < within(300), `full replay took ${replayed.ms} ms`);
+  assert.ok(snapped.ms < within(300), `loading from the snapshot took ${snapped.ms} ms`);
 });
 
 test('nothing in src/core/graph imports vscode, and the package has no runtime dependencies', () => {

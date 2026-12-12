@@ -68,8 +68,12 @@ test('other recent sessions on the branch are listed, one line each with a link'
 
 test('compact-all merges sessions from several providers in time order', async () => {
   const cwd = env.project();
-  writeClaude(cwd, 'c', [{ role: 'user', text: 'Claude task', ts: '2026-10-25T09:00:00Z' }]);
-  writeCodex(cwd, 'x', [{ role: 'user', text: 'Codex task', ts: '2026-10-25T09:30:00Z' }]);
+  const older = writeClaude(cwd, 'c', [{ role: 'user', text: 'Claude task', ts: '2026-10-25T09:00:00Z' }]);
+  const newer = writeCodex(cwd, 'x', [{ role: 'user', text: 'Codex task', ts: '2026-10-25T09:30:00Z' }]);
+  // Written in the same millisecond, the files' times would tie; give the Codex chat the newer one.
+  const now = Date.now() / 1000;
+  fs.utimesSync(older, now - 60, now - 60);
+  fs.utimesSync(newer, now - 30, now - 30);
   const res = await compact(cwd);
   const line = (name) => (res.doc.match(new RegExp(`^- \\*\\*${name}:\\*\\* .*$`, 'm')) || [''])[0];
   assert.deepEqual(line('Sources').match(/claude `|codex `/g), ['claude `', 'codex `'], 'Sources stays in time order');

@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { sandbox } = require('./helpers/env');
+const { within } = require('./helpers/timing');
 
 const env = sandbox();
 const { layout, fullSubgraph, focusSubgraph, UNPLACED } = require('../src/core/graph/layout');
@@ -207,7 +208,7 @@ for (const [count, limit] of [[1000, 100], [5000, 500]]) {
     const started = process.hrtime.bigint();
     const laid = layout(nodes, edges);
     const ms = Number(process.hrtime.bigint() - started) / 1e6;
-    assert.ok(ms < limit, `${count} nodes took ${ms.toFixed(1)} ms`);
+    assert.ok(ms < within(limit), `${count} nodes took ${ms.toFixed(1)} ms`);
     assert.equal(laid.rows.length, count);
     const rows = byId(laid);
     for (const e of laid.edges) if (!e.back) assert.ok(rows.get(e.child).row < rows.get(e.parent).row);

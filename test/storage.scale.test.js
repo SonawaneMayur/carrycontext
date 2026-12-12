@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { sandbox } = require('./helpers/env');
+const { within } = require('./helpers/timing');
 const { DAY, rng, prose, handoffText } = require('./helpers/store');
 
 const env = sandbox();
@@ -40,7 +41,7 @@ test.after(() => env.cleanup());
 const SESSIONS = 5000;
 const VERSIONS = 10;
 const PER_BRANCH = 10;
-const NOW = Date.now();
+const NOW = Math.floor(Date.now() / 1000) * 1000; // whole seconds: file times keep them exactly
 const MB = 1048576;
 
 const sumFiles = (dir, match) => fs.readdirSync(dir).filter(match).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
@@ -202,8 +203,8 @@ test('5,000 sessions x 10 versions after a year: the tiers shrink the store, kee
   // three, see graph.test.js), and imported in well under the 9 s it took (about 2 s measured; the
   // bound leaves room for a slower machine running other tests at the same time).
   assert.ok(logBytes + snapshotBytes <= 10 * MB, `graph ${((logBytes + snapshotBytes) / MB).toFixed(2)} MB`);
-  assert.ok(loadMs < 300, `loading took ${loadMs} ms`);
-  assert.ok(importSeconds < 6, `the first import took ${importSeconds} s`);
+  assert.ok(loadMs < within(300), `loading took ${loadMs} ms`);
+  assert.ok(importSeconds < within(6), `the first import took ${importSeconds} s`);
 
   // A small fraction of what was saved (not as small as 15 MB; see above), and a second cleanup finds nothing to do.
   assert.ok(withoutGraph < built.bytes * 0.1, `${(withoutGraph / MB).toFixed(1)} MB of ${(built.bytes / MB).toFixed(0)} MB`);
@@ -211,5 +212,5 @@ test('5,000 sessions x 10 versions after a year: the tiers shrink the store, kee
   assert.deepEqual([again.compressed.files, again.deleted.files, again.archived.branches, again.tombstoned], [0, 0, 0, 0]);
   const loadStart = Date.now();
   catalog(cwd);
-  assert.ok(Date.now() - loadStart < 5000, 'and the catalog still loads quickly');
+  assert.ok(Date.now() - loadStart < within(5000), 'and the catalog still loads quickly');
 });

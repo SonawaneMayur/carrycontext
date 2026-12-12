@@ -26,7 +26,7 @@ const { finishedBranches } = require('../src/core/git');
 const { getProvider } = require('../src/providers');
 test.after(() => env.cleanup());
 
-const NOW = Date.now();
+const NOW = Math.floor(Date.now() / 1000) * 1000; // whole seconds: file times keep them exactly
 const cfg = (storageSettings = {}, handoffLimit = 10) => normalizeConfig({ ...DEFAULTS, handoffLimit, storage: { ...DEFAULTS.storage, ...storageSettings } });
 const handoffsDir = (cwd) => path.join(cwd, '.carrycontext', 'handoffs');
 const inStore = (cwd, ...p) => path.join(cwd, '.carrycontext', ...p);

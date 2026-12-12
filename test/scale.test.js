@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { sandbox } = require('./helpers/env');
+const { within } = require('./helpers/timing');
 const { DAY, rng, prose, handoffText } = require('./helpers/store');
 
 const env = sandbox();
@@ -160,8 +161,8 @@ test('5,000 sessions x 10 versions, 25,000 edges, 2 plans: loading, search and p
   };
   console.log(`# scale: ${JSON.stringify(figures)}`);
 
-  assert.ok(loadMs < 500, `catalog and graph took ${loadMs} ms`);
-  assert.ok(searchMs < 300, `search after a change took ${searchMs} ms`);
+  assert.ok(loadMs < within(500), `catalog and graph took ${loadMs} ms`);
+  assert.ok(searchMs < within(300), `search after a change took ${searchMs} ms`);
   assert.ok(withoutGraph < STORE_BUDGET, `the store is ${(withoutGraph / MB).toFixed(1)} MB`);
   assert.ok(graphBytes < GRAPH_BUDGET, `the graph is ${(graphBytes / MB).toFixed(1)} MB`);
 });
