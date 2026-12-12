@@ -204,7 +204,7 @@ A handoff saved from sessions has these lines. Handoffs that aren't a session's 
 ```
 
 - **Tag:** the session's tag. For a handoff merged from several sessions (compact-all), it is the tag of the most recently active one, which `Session IDs` lists first.
-- **Parent:** the session it continues (the most certain `continues` or `forks` link), only when there is one.
+- **Parent:** the session it continues (the most certain `continues` or `forks` link), only when there is one. A link made automatically (`by: auto`) is followed by ` (automatic)`; readers take only the tag.
 - **Task:** the task it belongs to and that task's id in its plan, only when there is one.
 - **Sources:** unchanged, so catalog keys (`claude:329644ad`) and file names stay as they were.
 - **Session IDs:** each session's full id, the tagged one first.
