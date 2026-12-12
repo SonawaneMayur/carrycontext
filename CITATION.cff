@@ -9,7 +9,7 @@ repository-code: "https://github.com/SonawaneMayur/carrycontext"
 url: "https://github.com/SonawaneMayur/carrycontext"
 license: MIT
 version: 0.13.0
-date-released: 2026-12-11
+date-released: 2026-12-12
 keywords:
   - vscode-extension
   - llm
