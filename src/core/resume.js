@@ -77,20 +77,37 @@ function lookup(graph, ref) {
  */
 const sessionFolder = (cwd, folder) => path.resolve(mainFolder(cwd), folder || '.');
 
+/** Whether two folders are the same, following links (a story folder may be reached through one). */
+const samePath = (a, b) => {
+  const real = (p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  return path.resolve(a) === path.resolve(b) || real(a) === real(b);
+};
+
 /**
- * What resuming a session would run. When it can't be resumed, says why, so the caller can offer
- * the handoff instead.
+ * What resuming a session would do: open it in the provider's chat panel, or run a command in a
+ * terminal. When it can't be resumed, says why, so the caller can offer the handoff instead.
+ * The chat panel is used only when `chat` is given (the user's setting allows it), the provider has
+ * a chat link, its extension is installed, and the session ran in this window's own folder: the
+ * extension looks sessions up by the window's folder, and an id it doesn't find starts an empty chat.
  * @param {{
  *   node: import('./graph/model').Node,
  *   cwd: string,
  *   adapter: import('../providers/types').ProviderAdapter | undefined,
  *   quote: (s: string) => string,
+ *   chat?: {scheme: string, installed: (extensionId: string) => boolean},
  * }} args
- * @returns {Promise<{ok: true, command: string, folder: string, label: string, sessionId: string} | {ok: false, reason: string}>}
+ * @returns {Promise<{ok: true, command: string, folder: string, label: string, sessionId: string} | {ok: true, chat: string, folder: string, label: string, sessionId: string} | {ok: false, reason: string}>}
  */
-async function planResume({ node, cwd, adapter, quote }) {
+async function planResume({ node, cwd, adapter, quote, chat }) {
   const { provider, sessionId, partialId, folder } = node.attrs;
-  if (!adapter?.resume?.terminal) {
+  const link = adapter?.resume?.chat;
+  if (!adapter?.resume?.terminal && !link) {
     return { ok: false, reason: `${adapter ? adapter.label : provider} has no way to reopen a session by its id` };
   }
   const { resume, label } = adapter;
@@ -98,6 +115,11 @@ async function planResume({ node, cwd, adapter, quote }) {
   if (!resume.idPattern?.test(sessionId)) return { ok: false, reason: `"${String(sessionId).slice(0, 40)}" isn't a ${label} session id` };
   const dir = sessionFolder(cwd, folder);
   if (!isDirectory(dir)) return { ok: false, reason: `the folder it ran in no longer exists (${dir})` };
+  if (link && chat && chat.installed(link.extension) && samePath(dir, cwd)) {
+    if (resume.exists && !resume.exists(dir, sessionId)) return { ok: false, reason: `${label} no longer has the transcript of this session` };
+    return { ok: true, chat: link.uri(chat.scheme, sessionId), folder: dir, label, sessionId };
+  }
+  if (!resume.terminal) return { ok: false, reason: `${label} can open a session only in its chat panel, from this session's own folder (${dir})` };
   const found = await resume.check?.();
   if (found && !found.ok) return { ok: false, reason: found.reason || `${label} isn't available` };
   if (resume.exists && !resume.exists(dir, sessionId)) return { ok: false, reason: `${label} no longer has the transcript of this session` };
@@ -136,8 +158,8 @@ function handoffLenses(text) {
   return out;
 }
 
-/** A command for a terminal on this platform, with the folder it must run in; shown in the confirm dialog. */
-const describePlan = (plan) => `${plan.command}\n\nin ${plan.folder}`;
+/** What a plan will do, shown in the confirm dialog: the terminal command and its folder, or the chat panel. */
+const describePlan = (plan) => (plan.chat ? `open session ${plan.sessionId} in ${plan.label}'s chat panel\n\nin ${plan.folder}` : `${plan.command}\n\nin ${plan.folder}`);
 
 /**
  * What "Copy handoff" puts on the clipboard: the session's own handoff in whatever form it is

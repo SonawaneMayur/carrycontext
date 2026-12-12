@@ -595,6 +595,16 @@
           "default": false,
           "description": "Use a plain \"$ \" prompt in terminals CarryContext opens (hides user@host, e.g. for screen recordings)."
         },
+        "carrycontext.resume.openIn": {
+          "type": "string",
+          "default": "chat",
+          "enum": ["chat", "terminal"],
+          "enumDescriptions": [
+            "Open a resumed session in its assistant's chat panel when its VS Code extension can (Claude Code), and the session ran in this window's folder; otherwise in a terminal",
+            "Always resume in a terminal (claude --resume <id>, codex resume <id>)"
+          ],
+          "description": "Where Resume opens a session."
+        },
         "carrycontext.maxTranscriptChars": {
           "type": "number",
           "scope": "machine",

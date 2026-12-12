@@ -502,10 +502,11 @@ openGraph(cwd, { engine: 'sqlite' });
 Code: [core/resume.js](../src/core/resume.js) (what to run, with no `vscode` import) and [features/resume.js](../src/features/resume.js) (the VS Code side). Every way in goes through one function, so each asks the same questions and falls back the same way.
 
 - **Ways in:** the ▶ on a session row in the panel and in the lineage panel's detail strip; a CodeLens above a handoff's `Tag` and `Session IDs` lines; **Resume Session…** (asks for a tag); and the link `vscode://sonawanemayur.carrycontext/resume?tag=cc-xxxxxx`. **Copy Tag** and **Copy Session ID** copy what a resume needs.
-- **What runs:** the provider's own `resume` entry (`claude --resume <id>`, `codex resume <id>`), typed into a new terminal whose folder is the one the session ran in (a story folder is found through the main checkout). The id must look like a session id. Nothing runs through a shell, and nothing runs unseen.
-- **A link asks first,** showing the exact command and folder. The link may carry only a tag: any other parameter makes it invalid.
+- **Claude Code's chat panel first:** a Claude session that ran in this window's folder opens in the Claude Code extension's chat panel, through its link `vscode://anthropic.claude-code/open?session=<id>`, when that extension is installed and the transcript exists. The extension looks a session up by the window's folder and starts an empty chat for an id it doesn't find, so a session from another folder (a story folder, for one) uses the terminal instead. `carrycontext.resume.openIn: "terminal"` turns this off.
+- **What runs otherwise:** the provider's own `resume` entry (`claude --resume <id>`, `codex resume <id>`), typed into a new terminal whose folder is the one the session ran in (a story folder is found through the main checkout). The id must look like a session id. Nothing runs through a shell, and nothing runs unseen.
+- **A link asks first,** showing the exact command and folder (or that the session opens in the chat panel). The link may carry only a tag: any other parameter makes it invalid.
 - **When it can't:** no tag in the graph, the CLI isn't on `PATH`, the folder is gone, or the provider deleted the transcript (`resume.exists`). The reason is shown and a new chat from the session's handoff is offered instead.
-- **Provider contract:** `resume: { terminal, idPattern, check, exists? }`. Claude checks `~/.claude/projects/<folder>/<id>.jsonl`; Codex looks for a `rollout-*-<id>.jsonl` under `sessions/`. A provider without a `resume` entry has no ▶.
+- **Provider contract:** `resume: { terminal, idPattern, check, exists?, chat? }`; `chat: { extension, uri(scheme, id) }` is the extension's link that opens a session in its chat panel. Claude checks `~/.claude/projects/<folder>/<id>.jsonl`; Codex looks for a `rollout-*-<id>.jsonl` under `sessions/`. A provider without a `resume` entry has no ▶.
 
 ## The CarryContext chat
 

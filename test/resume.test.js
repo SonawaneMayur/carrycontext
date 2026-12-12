@@ -66,6 +66,50 @@ test('planResume: the command, run in the session folder', async () => {
   assert.equal(describePlan(plan), `claude --resume '${ID}'\n\nin ${cwd}`);
 });
 
+test('planResume: a Claude session of this folder opens in the Claude Code chat panel when its extension is installed', async () => {
+  const { cwd, node } = withSession();
+  const installed = [];
+  const chat = { scheme: 'vscode', installed: (id) => (installed.push(id), true) };
+  // The CLI isn't needed for the chat panel: a failing check doesn't matter.
+  const plan = await planResume({ node, cwd, adapter: adapter({ check: async () => ({ ok: false, reason: 'no claude on PATH' }) }), quote: posix, chat });
+  assert.deepEqual(plan, { ok: true, chat: `vscode://anthropic.claude-code/open?session=${ID}`, folder: cwd, label: 'Claude Code', sessionId: ID });
+  assert.deepEqual(installed, ['anthropic.claude-code']);
+  assert.equal(describePlan(plan), `open session ${ID} in Claude Code's chat panel\n\nin ${cwd}`);
+  const insiders = await planResume({ node, cwd, adapter: adapter(), quote: posix, chat: { scheme: 'vscode-insiders', installed: () => true } });
+  assert.equal(insiders.ok && 'chat' in insiders && insiders.chat, `vscode-insiders://anthropic.claude-code/open?session=${ID}`);
+});
+
+test('planResume: the terminal is used when the setting says so, the extension is missing, or the session ran in another folder', async () => {
+  const { cwd, node } = withSession();
+  const terminal = { ok: true, command: `claude --resume '${ID}'`, folder: cwd, label: 'Claude Code', sessionId: ID };
+  assert.deepEqual(await planResume({ node, cwd, adapter: adapter(), quote: posix }), terminal, 'no chat option: the setting is "terminal"');
+  assert.deepEqual(await planResume({ node, cwd, adapter: adapter(), quote: posix, chat: { scheme: 'vscode', installed: () => false } }), terminal, 'Claude Code extension not installed');
+  // A session of another folder: the extension would look it up in this window's folder and open an empty chat.
+  const other = path.join(cwd, 'story');
+  fs.mkdirSync(other);
+  const elsewhere = sessionNode({ folder: 'story' });
+  const plan = await planResume({ node: elsewhere, cwd, adapter: adapter(), quote: posix, chat: { scheme: 'vscode', installed: () => true } });
+  assert.equal(plan.ok && 'command' in plan && plan.command, `claude --resume '${ID}'`);
+  assert.equal(plan.ok && plan.folder, other);
+  // A missing transcript is caught before the chat panel opens (it would start an empty chat).
+  const gone = await planResume({ node, cwd, adapter: adapter({ exists: () => false }), quote: posix, chat: { scheme: 'vscode', installed: () => true } });
+  assert.deepEqual(gone, { ok: false, reason: 'Claude Code no longer has the transcript of this session' });
+  // A provider with no chat link (Codex) always uses its terminal.
+  const codex = { ...getProvider('codex'), resume: { ...getProvider('codex').resume, check: async () => ({ ok: true }), exists: () => true } };
+  const codexPlan = await planResume({ node: sessionNode({ provider: 'codex', sessionId: ID }), cwd, adapter: codex, quote: posix, chat: { scheme: 'vscode', installed: () => true } });
+  assert.equal(codexPlan.ok && 'command' in codexPlan, true);
+});
+
+test("planResume: a provider that can open sessions only in its chat panel explains when it can't", async () => {
+  const { cwd } = withSession();
+  const chatOnly = adapter({ terminal: undefined });
+  const elsewhere = sessionNode({ folder: 'story' });
+  fs.mkdirSync(path.join(cwd, 'story'));
+  const plan = await planResume({ node: elsewhere, cwd, adapter: chatOnly, quote: posix, chat: { scheme: 'vscode', installed: () => true } });
+  assert.equal(plan.ok, false);
+  assert.match(plan.ok ? '' : plan.reason, /only in its chat panel, from this session's own folder/);
+});
+
 test('planResume: a session from a worktree runs in that worktree', { skip: !hasGit && 'git missing' }, async () => {
   const main = env.project({ git: true, name: 'app' });
   const story = path.join(path.dirname(main), 'app-T2');

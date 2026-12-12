@@ -89,11 +89,18 @@ function register(context, deps) {
     const { node, error } = find(cwd, ref);
     if (!node) return vscode.window.showErrorMessage(error || 'That session is not known.');
     const provider = String(node.attrs.provider || ref.provider || '');
-    const plan = await planResume({ node, cwd, adapter: deps.getProvider(provider), quote: deps.shellQuote });
+    const inChat = vscode.workspace.getConfiguration('carrycontext').get('resume.openIn', 'chat') === 'chat';
+    const chat = inChat ? { scheme: vscode.env.uriScheme, installed: (/** @type {string} */ id) => Boolean(vscode.extensions.getExtension(id)) } : undefined;
+    const plan = await planResume({ node, cwd, adapter: deps.getProvider(provider), quote: deps.shellQuote, chat });
     if (!plan.ok) return fallback(cwd, ref, plan.reason, provider);
     if (confirm) {
-      const go = await vscode.window.showWarningMessage(`Resume this ${plan.label} session?`, { modal: true, detail: `This will run:\n\n${describePlan(plan)}` }, 'Resume');
+      const go = await vscode.window.showWarningMessage(`Resume this ${plan.label} session?`, { modal: true, detail: `This will ${plan.chat ? '' : 'run:\n\n'}${describePlan(plan)}` }, 'Resume');
       if (go !== 'Resume') return undefined;
+    }
+    if ('chat' in plan) {
+      note(`opening ${plan.sessionId} in ${plan.label}'s chat panel`);
+      await vscode.env.openExternal(vscode.Uri.parse(plan.chat));
+      return undefined;
     }
     const term = vscode.window.createTerminal({ name: `${plan.label} · resume`, cwd: plan.folder });
     term.show();

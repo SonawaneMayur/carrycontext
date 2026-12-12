@@ -206,6 +206,8 @@ module.exports = {
     idPattern: UUID,
     check: cliCheck('claude', 'Claude Code'),
     exists: (cwd, id) => fs.existsSync(path.join(projectsRoot(), encodeCwd(cwd), `${id}.jsonl`)) || fs.existsSync(path.join(projectsRoot(), encodeCwd(realOr(cwd)), `${id}.jsonl`)),
+    // The Claude Code extension's documented link: it opens that session in its chat panel.
+    chat: { extension: 'anthropic.claude-code', uri: (scheme, id) => `${scheme}://anthropic.claude-code/open?session=${encodeURIComponent(id)}` },
   },
 };
 
