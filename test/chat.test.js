@@ -281,8 +281,9 @@ test('the Ollama check gives up after 500 ms and reads the models it has', async
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    assert.deepEqual(await models.probeOllama(base, 500), ['llama3.1:latest']);
-    assert.equal(await models.probeOllama(`${base}/bad`, 500), null);
+    // A server that answers gets a long limit: a loaded CI runner can take over 500 ms to connect.
+    assert.deepEqual(await models.probeOllama(base, 5000), ['llama3.1:latest']);
+    assert.equal(await models.probeOllama(`${base}/bad`, 5000), null);
     const start = Date.now();
     assert.equal(await models.probeOllama(`${base}/slow`, 500), null);
     assert.ok(Date.now() - start < 1500, 'gave up in time');
