@@ -188,7 +188,9 @@ function recordResult(cwd, entry, task, session) {
     if (!taskNode) return [`${task.id} isn't in the lineage graph, so the result wasn't linked to it.`];
     const file = `tasks/${entry.folder}/${task.folder}/result.md`;
     const tag = sessionTag(cwd, session);
-    const node = graph.addNode({ kind: 'handoff', key: keys.handoff(file), attrs: { file, at: new Date().toISOString(), ...(tag ? { session: tag } : {}) }, by: 'explicit' });
+    // Not `session`: since T9 a handoff record carrying a session is folded into that session's one
+    // handoff node, which would then open result.md. The handoff_of edge below still names who reported it.
+    const node = graph.addNode({ kind: 'handoff', key: keys.handoff(file), attrs: { file, at: new Date().toISOString(), ...(tag ? { reportedBy: tag } : {}) }, by: 'explicit' });
     graph.addEdge({ from: node.id, to: taskNode.id, type: 'result_of', by: 'explicit' });
     if (tag) graph.addEdge({ from: node.id, to: tag, type: 'handoff_of', by: 'explicit' });
     return [];

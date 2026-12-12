@@ -82,7 +82,7 @@ Strings are cut at 1,000 characters and lists at 50 items. `undefined` values ar
 | `touches` | session → file | saving a handoff (the session's edited files, at most 50) |
 | `on_branch` | session → branch | saving a handoff |
 | `handoff_of` | handoff → session | saving a handoff |
-| `result_of` | result → task | a task's result.md, from `report_task_result` or written by hand (`explicit`): the result is a `handoff` node keyed `handoff:tasks/<plan>/<task folder>/result.md`, also `handoff_of` the session that reported it when the graph knows it |
+| `result_of` | result → task | a task's result.md, from `report_task_result` or written by hand (`explicit`): the result is a `handoff` node keyed `handoff:tasks/<plan>/<task folder>/result.md`, also `handoff_of` the session that reported it when the graph knows it, named in `reportedBy` (not `session`: a handoff record with `session` is folded into that session's one handoff node) |
 | `root` | a chat → itself | the user keeping a chat as new (**Keep as New**, **Start new thread…**): a self-loop |
 
 `ancestors()` and `descendants()` follow `continues`, `forks`, `merges` and `part_of`.

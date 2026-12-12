@@ -411,6 +411,37 @@ test('report_task_result writes result.md in the store from a task folder, adds 
   git(cwd, 'worktree', 'remove', '--force', folder);
 });
 
+test("a result stays its own node: it never merges into the reporting session's handoff (one per session since T9)", { skip: !hasGit }, async () => {
+  const { recordHandoff } = require('../src/core/graph/lineage');
+  const cwd = project();
+  const entry = planIn(cwd);
+  const t1 = entry.plan.tasks[0];
+  branchWith(cwd, t1.branch, { 'src/a.js': 'a\n' });
+  store.changeStatuses(cwd, entry, [{ id: 'T1', status: 'in-progress' }], { by: 'user', text: 'T1 started.' });
+
+  // The reporting session is known, with a saved handoff of its own.
+  const id = '9a9a9a9a-2222-4222-8222-9a9a9a9a9a9a';
+  let graph = openGraph(cwd);
+  const session = graph.addNode({ kind: 'session', key: `claude:${id}`, attrs: { provider: 'claude', sessionId: id } });
+  const saved = path.join(cwd, '.carrycontext', 'handoffs', 'main', 'claude-work--x.md');
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  fs.writeFileSync(saved, '# Handoff\n');
+  const own = recordHandoff(graph, { cwd, file: saved, sessions: [session.id] });
+
+  const handlers = createServer({ cwd, version: 'test', getConfig: () => config });
+  await handlers['tools/call']({ name: 'report_task_result', arguments: report(t1.tag, { session: `claude ${id}` }) });
+
+  graph = openGraph(cwd);
+  const result = graph.findByKey(keys.handoff('tasks/csv-export-2026-12/T1-export-format/result.md'));
+  assert.ok(result && result.id !== own, 'the result has a node of its own');
+  const handoff = graph.handoffOf(session.id);
+  assert.equal(handoff.id, own);
+  assert.equal(handoff.attrs.file, 'handoffs/main/claude-work--x.md', "the session's handoff still opens its handoff");
+  assert.deepEqual(handoff.attrs.versions.map((v) => v.file), ['handoffs/main/claude-work--x.md']);
+  assert.deepEqual(graph.neighbors(result.id, { types: ['handoff_of'], direction: 'out' }).map((n) => n.node.id), [session.id], 'still linked to who reported it');
+  assert.equal(result.attrs.reportedBy, session.id);
+});
+
 test('a result.md written by hand sets its task to done; another task\'s result is left alone', { skip: !hasGit }, () => {
   const cwd = project();
   const entry = planIn(cwd);
