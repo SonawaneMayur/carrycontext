@@ -561,6 +561,24 @@ function feature(cwd, ui, settings = {}, extra = {}) {
   return { p, vscode, timers, logs, fire: async () => { for (const t of timers.splice(0)) await t.fn(); await new Promise((r) => setImmediate(r)); } };
 }
 
+test('Place Unplaced Chats… also lists a chat placed only by an unconfirmed guess (SessionStart, 0.7)', async () => {
+  const { cwd, graph } = fresh();
+  const parent = session(graph, { branch: 'main', firstAt: '2026-10-01T00:00:00Z', title: 'Earlier work' });
+  const guessed = session(graph, { branch: 'main', firstAt: '2026-10-03T00:00:00Z', title: 'Started from its handoff' });
+  graph.addEdge({ from: guessed.id, to: parent.id, type: 'continues', by: 'auto', confidence: SESSION_START_CONFIDENCE });
+  const confirmed = session(graph, { branch: 'main', firstAt: '2026-10-04T00:00:00Z', title: 'Confirmed' });
+  rec.place(graph, { session: confirmed.id, target: parent.id, type: 'continues' });
+  const loose = session(graph, { branch: 'other', firstAt: '2026-10-02T00:00:00Z', title: 'Nothing places it' });
+  assert.deepEqual(rec.unplacedChats(graph).map((n) => n.id), [guessed.id, loose.id], 'newest first; the confirmed one and the parent with a child are not listed');
+  assert.deepEqual(rec.unplacedChats(graph, { threshold: 0.6 }).map((n) => n.id), [loose.id], 'a guess at or above the threshold counts as placed');
+  let shown = [];
+  const f = feature(cwd, { quick: (items) => ((shown = items), undefined), info: () => undefined });
+  await f.p.placeUnplaced();
+  assert.deepEqual(shown.map((i) => i.node.id), [guessed.id, loose.id]);
+  assert.match(shown[0].description, /guessed link, not confirmed/);
+  assert.doesNotMatch(shown[1].description, /guessed/);
+});
+
 test('notifications: ten new chats within 60 seconds make one; closing it dismisses them for good', async () => {
   const cwd = env.project();
   const graph = openGraph(cwd, { backfill: false });

@@ -95,6 +95,8 @@ class Placement {
           this.vscode.window.setStatusBarMessage?.(`CarryContext: linked a new chat to ${c.target.id}`, 4000);
           continue;
         }
+        const top = suggestion.candidates[0];
+        this.deps.log(`${new Date().toISOString()} placement: will ask about ${f.node.id} (${top ? `${verb(top.type)} ${top.target.id}, ${top.score.toFixed(2)}` : 'no match'})`);
         this.batcher.add({ id: f.node.id, node: f.node, suggestion });
       }
     } catch (e) {
@@ -155,7 +157,9 @@ class Placement {
       ? `CarryContext: ${what} probably ${verb(top.type)} ${labelOf(top.target)}: ${top.reasons[0]}.`
       : `CarryContext: ${what} matches no earlier chat or task. Keep it as a new thread?`;
     const buttons = [session && BUTTONS.continue, task && taskButton(task.target), BUTTONS.choose, BUTTONS.keep].filter(Boolean);
+    this.deps.log(`${new Date().toISOString()} placement: asked about ${node.id}`);
     const pick = await this.vscode.window.showInformationMessage(message, ...buttons);
+    this.deps.log(`${new Date().toISOString()} placement: ${node.id}: ${pick || 'closed (dismissed)'}`);
     const graph = this.graph();
     if (!graph) return;
     if (pick === BUTTONS.continue && session) return this.record(graph, node, session.target, 'continues', session.base);
@@ -263,10 +267,11 @@ class Placement {
       if (!node || !rec.CHAT_KINDS.includes(node.kind)) return void this.vscode.window.showWarningMessage(`CarryContext: ${tag} is not a chat in this project's lineage.`);
       return this.choose(node, await this.suggest(graph, await this.chatFor(graph, node)));
     }
-    const loose = rec.unplacedChats(graph);
+    const loose = rec.unplacedChats(graph, { threshold: this.settings.threshold });
     if (!loose.length) return void this.vscode.window.showInformationMessage('CarryContext: every chat is placed in the lineage.');
+    const none = new Set(graph.unplaced().map((n) => n.id));
     const picks = await this.vscode.window.showQuickPick(
-      loose.map((n) => ({ label: labelOf(n), description: [n.attrs.provider || n.kind, n.attrs.branch].filter(Boolean).join(' · '), node: n })),
+      loose.map((n) => ({ label: labelOf(n), description: [n.attrs.provider || n.kind, n.attrs.branch, !none.has(n.id) && 'guessed link, not confirmed'].filter(Boolean).join(' · '), node: n })),
       { placeHolder: 'Place which chats? Pick several to place them together.', canPickMany: true },
     );
     if (!picks?.length) return;

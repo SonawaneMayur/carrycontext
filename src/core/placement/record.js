@@ -213,7 +213,20 @@ function parseLink(url) {
  * The chats nothing places yet, newest first (GraphStore.unplaced(): sessions and external chats).
  * @param {GraphStore} graph
  */
-const unplacedChats = (graph) => graph.unplaced();
+/**
+ * The chats Place Unplaced Chats… offers, newest first: those nothing places, and those placed only
+ * by a guess below the threshold that nobody confirmed (T1's SessionStart link, 0.7). Both still
+ * wait for a person, so both are listed.
+ * @param {GraphStore} graph
+ * @param {{threshold?: number}} [opts]
+ */
+const unplacedChats = (graph, { threshold = DEFAULT_THRESHOLD } = {}) => {
+  const loose = graph.unplaced();
+  const ids = new Set(loose.map((n) => n.id));
+  const guessed = graph.nodes().filter((n) => !ids.has(n.id) && needsPlacement(graph, n.id, { threshold }));
+  const when = (n) => String(n.attrs.firstAt || n.attrs.lastAt || '');
+  return [...loose, ...guessed].sort((a, b) => when(b).localeCompare(when(a)));
+};
 
 module.exports = {
   PLACE_TYPES,
