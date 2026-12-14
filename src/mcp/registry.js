@@ -36,7 +36,13 @@
  * @property {boolean} [writes]       it writes in CarryContext's store, never a project file: a task's result,
  *                                   or a link in the lineage graph; tools only read otherwise
  * @property {boolean} [idempotent]   a tool that writes, but where repeating the same call adds nothing
- * @property {(ctx: ToolContext, args: Record<string, any>) => string | Promise<string>} run
+ * @property {'app' | 'opener'} [app]  part of the dashboard (MCP Apps): listed only by a server started
+ *                                   with the dashboard (`carrycontext mcp --antigravity`). 'app': called by
+ *                                   the dashboard only (visibility ["app"]); 'opener': the model opens it
+ * @property {Record<string, any>} [meta]   the tool's `_meta` in tools/list
+ * @property {(ctx: ToolContext, args: Record<string, any>) => ToolOutput | Promise<ToolOutput>} run
+ *
+ * @typedef {string | {text: string, structured: Record<string, any>}} ToolOutput   structured: for the dashboard
  */
 
 /** Thrown by a tool for a problem the assistant can fix (bad branch, unknown project...). */
@@ -82,6 +88,7 @@ function describe(tool, crossProject) {
     // delete nothing. A writing tool is idempotent only when it says so (a repeated link adds nothing;
     // a repeated result adds a revision).
     annotations: { title: tool.title, readOnlyHint: !tool.writes, destructiveHint: false, idempotentHint: !tool.writes || tool.idempotent === true, openWorldHint: false },
+    ...(tool.meta || tool.app === 'app' ? { _meta: { ...tool.meta, ...(tool.app === 'app' ? { ui: { ...tool.meta?.ui, visibility: ['app'] } } : {}) } } : {}),
   };
 }
 

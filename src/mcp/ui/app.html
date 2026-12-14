@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>CarryContext</title>
+<!--
+  CarryContext's dashboard for MCP Apps hosts (Antigravity). One self-contained page: no outside
+  scripts, styles, fonts or network. It talks to the host with JSON-RPC over postMessage (the MCP Apps
+  protocol, written out here instead of using an SDK) and calls the server's app_* tools through it.
+  Text from handoffs is only ever set with textContent: nothing from a handoff becomes HTML.
+-->
+<style>
+  :root {
+    --bg: var(--color-background-primary, Canvas);
+    --bg2: var(--color-background-secondary, color-mix(in srgb, CanvasText 5%, Canvas));
+    --fg: var(--color-text-primary, CanvasText);
+    --fg2: var(--color-text-secondary, color-mix(in srgb, CanvasText 65%, Canvas));
+    --line: var(--color-border-primary, color-mix(in srgb, CanvasText 18%, Canvas));
+    --accent: var(--color-ring-primary, #3b82f6);
+    --danger: var(--color-text-danger, #c0392b);
+    --radius: var(--border-radius-md, 6px);
+    color-scheme: light dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: var(--font-text-sm-size, 13px)/var(--font-text-sm-line-height, 1.45) var(--font-sans, system-ui, sans-serif); color: var(--fg); background: var(--bg); }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header h1 { font-size: 14px; margin: 0 8px 0 0; }
+  nav { display: flex; gap: 2px; flex-wrap: wrap; }
+  nav button[aria-selected="true"] { border-color: var(--accent); color: var(--fg); }
+  main { padding: 12px; }
+  button, select, input[type="text"], textarea { font: inherit; color: var(--fg); background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 10px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .muted { color: var(--fg2); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .grow { flex: 1; }
+  .status { min-height: 1.4em; margin: 0 0 8px; }
+  .status.error { color: var(--danger); }
+  .split { display: grid; grid-template-columns: minmax(220px, 34%) 1fr; gap: 12px; }
+  @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
+  .panel { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; overflow: auto; }
+  details { margin: 2px 0; }
+  summary { cursor: pointer; padding: 2px 0; }
+  .item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: var(--radius); }
+  .item:hover, .item[aria-current="true"] { background: var(--bg2); }
+  .item small { display: block; color: var(--fg2); }
+  .doc h1, .doc h2, .doc h3 { margin: 14px 0 6px; line-height: 1.25; }
+  .doc h1 { font-size: 17px; } .doc h2 { font-size: 15px; } .doc h3 { font-size: 13px; }
+  .doc pre { background: var(--bg2); padding: 8px; border-radius: var(--radius); overflow: auto; white-space: pre-wrap; }
+  .doc code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+  .doc blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--fg2); }
+  .doc ul, .doc ol { padding-left: 20px; margin: 4px 0; }
+  .doc p { margin: 6px 0; }
+  textarea { width: 100%; min-height: 6em; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--line); font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CarryContext</h1>
+  <select id="project" aria-label="Project"></select>
+  <span id="branch" class="muted"></span>
+  <span class="grow"></span>
+  <nav id="tabs" role="tablist"></nav>
+</header>
+<main>
+  <p id="status" class="status muted" role="status"></p>
+  <div id="view"></div>
+</main>
+<script>
+'use strict';
+(() => {
+  // ---------- MCP Apps protocol: JSON-RPC 2.0 with the host over postMessage ----------
+  const PROTOCOL_VERSION = '2026-01-26';
+  const rpc = (() => {
+    let nextId = 1;
+    const pending = new Map();
+    const handlers = Object.create(null);
+    const send = (msg) => window.parent.postMessage(msg, '*');
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window.parent) return; // only the host
+      const m = ev.data;
+      if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return;
+      if (typeof m.method !== 'string') {
+        const p = pending.get(m.id);
+        if (!p) return;
+        pending.delete(m.id);
+        clearTimeout(p.timer);
+        if (m.error) p.reject(new Error(String(m.error.message || 'The host reported an error.')));
+        else p.resolve(m.result);
+        return;
+      }
+      const handler = handlers[m.method];
+      let result;
+      try { result = handler ? handler(m.params || {}) : undefined; } catch (e) { console.error(e); }
+      if (m.id !== undefined && m.id !== null) {
+        // ping and ui/resource-teardown expect {}; any other request we don't know gets "method not found".
+        if (handler || m.method === 'ping') send({ jsonrpc: '2.0', id: m.id, result: result || {} });
+        else send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
+      }
+    });
+    return {
+      request(method, params, timeoutMs = 120000) {
+        const id = nextId++;
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => { pending.delete(id); reject(new Error('The host did not answer in time.')); }, timeoutMs);
+          pending.set(id, { resolve, reject, timer });
+          send({ jsonrpc: '2.0', id, method, params: params || {} });
+        });
+      },
+      notify(method, params) { send({ jsonrpc: '2.0', method, params: params || {} }); },
+      on(method, fn) { handlers[method] = fn; },
+    };
+  })();
+
+  const SAFE_VAR = /^--[a-z0-9-]{1,80}$/;
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    const root = document.documentElement;
+    if (ctx.theme === 'light' || ctx.theme === 'dark') { root.dataset.theme = ctx.theme; root.style.colorScheme = ctx.theme; }
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === 'object') {
+      for (const [k, v] of Object.entries(vars)) if (SAFE_VAR.test(k) && typeof v === 'string' && !/[;{}<>]/.test(v)) root.style.setProperty(k, v);
+    }
+  }
+
+  /** Call a server tool through the host. Returns its structuredContent; throws its text on error. */
+  async function callTool(name, args) {
+    const res = await rpc.request('tools/call', { name, arguments: args || {} });
+    const text = ((res && res.content) || []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
+    if (!res || res.isError) throw new Error(text || `${name} failed.`);
+    return res.structuredContent || { text };
+  }
+
+  // ---------- DOM helpers: text only, never HTML ----------
+  function el(tag, attrs, ...children) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === 'class') n.className = v;
+      else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+      else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const c of children.flat()) if (c !== undefined && c !== null && c !== false) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return n;
+  }
+  const $ = (id) => document.getElementById(id);
+  const day = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+
+  /** A small Markdown subset (headings, lists, quotes, code, bold, inline code) built as DOM nodes. */
+  function renderMarkdown(text) {
+    const root = el('div', { class: 'doc' });
+    const inline = (s) => {
+      const out = [];
+      const re = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+      let last = 0, m;
+      while ((m = re.exec(s))) {
+        if (m.index > last) out.push(s.slice(last, m.index));
+        out.push(m[0][0] === '`' ? el('code', null, m[0].slice(1, -1)) : el('strong', null, m[0].slice(2, -2)));
+        last = m.index + m[0].length;
+      }
+      if (last < s.length) out.push(s.slice(last));
+      return out;
+    };
+    const lines = String(text || '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
+    let list = null, para = [];
+    const flushPara = () => { if (para.length) { root.append(el('p', null, inline(para.join(' ')))); para = []; } };
+    const flushList = () => { list = null; };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^```/.test(line)) {
+        flushPara(); flushList();
+        const code = [];
+        while (++i < lines.length && !/^```/.test(lines[i])) code.push(lines[i]);
+        root.append(el('pre', null, el('code', null, code.join('\n'))));
+        continue;
+      }
+      const h = /^(#{1,3})\s+(.*)$/.exec(line);
+      if (h) { flushPara(); flushList(); root.append(el('h' + h[1].length, null, inline(h[2]))); continue; }
+      const li = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(line);
+      if (li) {
+        flushPara();
+        if (!list) { list = el(/^\s*\d/.test(line) ? 'ol' : 'ul'); root.append(list); }
+        list.append(el('li', null, inline(li[1])));
+        continue;
+      }
+      const q = /^>\s?(.*)$/.exec(line);
+      if (q) { flushPara(); flushList(); root.append(el('blockquote', null, inline(q[1]))); continue; }
+      if (!line.trim()) { flushPara(); flushList(); continue; }
+      flushList();
+      para.push(line.trim());
+    }
+    flushPara();
+    return root;
+  }
+
+  async function copyText(text, where) {
+    try { await navigator.clipboard.writeText(text); setStatus('Copied to the clipboard.'); return; } catch { /* sandboxed: show it instead */ }
+    const box = el('textarea', { readonly: true, 'aria-label': 'Text to copy' });
+    box.value = text;
+    where.replaceChildren(el('p', { class: 'muted' }, 'Copying is blocked here: select the text below and copy it.'), box);
+    box.focus(); box.select();
+  }
+
+  function setStatus(text, error) { const s = $('status'); s.textContent = text || ''; s.className = 'status' + (error ? ' error' : ' muted'); }
+
+  async function run(label, fn) {
+    setStatus(label + '…');
+    try { const r = await fn(); setStatus(''); return r; } catch (e) { setStatus(e.message || String(e), true); return undefined; }
+  }
+
+  // ---------- state and views ----------
+  const state = { data: null, tab: 'handoffs', open: null };
+  const projectArgs = () => (state.data && state.data.projects.length > 1 ? { project: state.data.selected } : {});
+
+  /** Views by tab id. Later views add themselves here: {id, label, render(container)}. */
+  const views = [];
+  const addView = (v) => views.push(v);
+
+  function renderHeader() {
+    const d = state.data;
+    const select = $('project');
+    select.replaceChildren(...(d ? d.projects : []).map((p) => el('option', { value: p.name, selected: d && p.name === d.selected }, p.home ? `${p.name} (no workspace)` : p.name)));
+    select.hidden = !d || d.projects.length < 2;
+    $('branch').textContent = d && d.branch ? `branch ${d.branch}` : '';
+    $('tabs').replaceChildren(...views.map((v) => el('button', { role: 'tab', 'aria-selected': String(v.id === state.tab), onclick: () => { state.tab = v.id; render(); } }, v.label)));
+  }
+
+  function render() {
+    renderHeader();
+    const view = views.find((v) => v.id === state.tab) || views[0];
+    const box = $('view');
+    box.replaceChildren();
+    if (!state.data) { box.append(el('p', { class: 'muted' }, 'Loading…')); return; }
+    view.render(box);
+  }
+
+  function setData(d) {
+    if (!d || !Array.isArray(d.projects)) return;
+    state.data = d;
+    state.open = null;
+    render();
+  }
+
+  const load = (args) => run('Loading', async () => setData(await callTool('app_get_dashboard', args || projectArgs())));
+
+  $('project').addEventListener('change', (e) => load(state.data && state.data.projects.length > 1 ? { project: e.target.value } : {}));
+
+  // ---- Handoffs & Sessions ----
+  addView({
+    id: 'handoffs',
+    label: 'Handoffs',
+    render(box) {
+      const d = state.data;
+      const doc = el('div', { class: 'panel' });
+      const showActive = () => {
+        state.open = null;
+        doc.replaceChildren(el('h2', null, 'Active handoff'), d.handoff ? renderMarkdown(d.handoff) : el('p', { class: 'muted' }, 'No handoff yet. Compact Now writes one from recent sessions.'));
+      };
+      const openFile = (file, button) => run('Opening', async () => {
+        const r = await callTool('app_read_handoff', { file, ...projectArgs() });
+        state.open = file;
+        for (const b of box.querySelectorAll('.item')) b.setAttribute('aria-current', String(b === button));
+        doc.replaceChildren(el('div', { class: 'row' }, el('button', { onclick: () => { showActive(); for (const b of box.querySelectorAll('.item')) b.removeAttribute('aria-current'); } }, '← Active handoff'), el('span', { class: 'muted' }, file)), renderMarkdown(r.text));
+      });
+
+      const providerSelect = el('select', { 'aria-label': 'Assistant' }, (d.providers || []).map((p) => el('option', { value: p.id, selected: p.id === 'antigravity' }, p.label)));
+      const copyArea = el('div');
+      const actions = el('div', { class: 'row' },
+        el('button', { onclick: () => run('Compacting recent sessions', async () => { const r = await callTool('app_compact_now', projectArgs()); setData(r); if (r.warning) setStatus(r.warning); }) }, 'Compact Now'),
+        el('button', { onclick: () => run('Syncing', async () => { const r = await callTool('app_sync_targets', projectArgs()); setStatus(r.files && r.files.length ? `Synced ${r.files.length} files.` : 'No handoff to sync yet.'); }) }, 'Sync Targets'),
+        el('span', { class: 'grow' }),
+        providerSelect,
+        el('button', { onclick: () => run('Building the prompt', async () => { const r = await callTool('app_resume_prompt', { provider: providerSelect.value, ...projectArgs() }); await copyText(r.text, copyArea); }) }, 'Copy Resume Prompt'),
+      );
+
+      const list = el('div', { class: 'panel' });
+      if (!d.branches.length) list.append(el('p', { class: 'muted' }, 'No saved handoffs yet.'));
+      const current = d.branches.find((b) => b.name === d.branch);
+      const ordered = current ? [current, ...d.branches.filter((b) => b !== current)] : d.branches;
+      ordered.forEach((b, i) => {
+        const sessions = b.sessions.map((s) => {
+          const label = el('button', { class: 'item', title: s.description || '' }, s.title || 'untitled', el('small', null, [day(s.at), (s.providers || []).join(', '), s.tag].filter(Boolean).join(' · ')));
+          label.addEventListener('click', () => openFile(s.file, label));
+          if (s.versions.length < 2) return label;
+          const versions = s.versions.slice(1).map((v, k) => {
+            const vb = el('button', { class: 'item' }, `v${s.versions.length - 1 - k}`, el('small', null, day(v.at)));
+            vb.addEventListener('click', () => openFile(v.file, vb));
+            return vb;
+          });
+          return el('div', null, label, el('details', null, el('summary', { class: 'muted' }, `${s.versions.length - 1} earlier versions`), versions));
+        });
+        list.append(el('details', { open: i === 0 }, el('summary', null, b.name || '(no branch)', b.archived ? ' ' : '', b.archived ? el('span', { class: 'badge' }, 'archived') : '', ' ', el('span', { class: 'muted' }, `${b.sessions.length}`)), sessions));
+      });
+
+      box.append(actions, copyArea, el('div', { class: 'split' }, list, doc));
+      showActive();
+    },
+  });
+
+  // Placeholders until the other tabs land (Search, Lineage, Decisions & tools).
+  for (const [id, label] of [['search', 'Search & Ask'], ['lineage', 'Lineage'], ['tools', 'Decisions & tools']]) {
+    addView({ id, label, render(box) { box.append(el('p', { class: 'muted' }, `${label} is coming in the next update. Use VS Code's CarryContext panel for it meanwhile.`)); } });
+  }
+
+  // ---------- start ----------
+  rpc.on('ui/notifications/host-context-changed', (p) => { applyHostContext(p); });
+  rpc.on('ui/notifications/tool-input', () => {});
+  rpc.on('ui/notifications/tool-input-partial', () => {});
+  rpc.on('ui/notifications/tool-cancelled', () => {});
+  rpc.on('ui/notifications/tool-result', (p) => { if (p && p.structuredContent) setData(p.structuredContent); });
+  rpc.on('ui/resource-teardown', () => ({}));
+
+  if (typeof ResizeObserver === 'function') {
+    let last = 0;
+    new ResizeObserver(() => {
+      const h = Math.ceil(document.documentElement.scrollHeight);
+      if (h !== last) { last = h; rpc.notify('ui/notifications/size-changed', { height: h }); }
+    }).observe(document.body);
+  }
+
+  render();
+  rpc.request('ui/initialize', { appInfo: { name: 'CarryContext', version: '1' }, appCapabilities: {}, protocolVersion: PROTOCOL_VERSION }, 15000)
+    .then((r) => {
+      applyHostContext(r && r.hostContext);
+      rpc.notify('ui/notifications/initialized', {});
+      if (!state.data) load({});
+    })
+    .catch((e) => setStatus(`Could not connect to the host: ${e.message}`, true));
+
+  // Exposed for the other views (added in later updates of this file) and for tests.
+  window.CarryContext = { rpc, callTool, el, renderMarkdown, addView, setStatus, run, state, render, projectArgs, copyText, day };
+})();
+</script>
+</body>
+</html>

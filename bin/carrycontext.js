@@ -108,9 +108,28 @@ function antigravityPlugin(action, args) {
   }
 }
 
+/**
+ * `mcp --antigravity`: one server for all of Antigravity, with the dashboard. Its own project is the
+ * global store; the projects Antigravity chats ran in (last 90 days) and allowedProjects are named
+ * projects it may read. Settings come from the user config (via the global store's config).
+ */
+async function antigravityMcp() {
+  console.log = console.error; // stdout is the protocol channel
+  const { globalStoreRoot } = require('../src/core/antigravityHooks');
+  const { recentProjects } = require('../src/providers/antigravity');
+  const { ensureDir } = require('../src/core/util');
+  const home = globalStoreRoot();
+  ensureDir(home);
+  if (!loadConfig(home).mcp.enabled) throw new Error('the MCP server is turned off (carrycontext.mcp.enabled is false)');
+  const { serveStdio } = require('../src/mcp/protocol');
+  const { createServer } = require('../src/mcp/server');
+  await serveStdio(createServer({ cwd: home, version, app: true, extraProjects: () => recentProjects(90) }));
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args._[0] === 'antigravity') return antigravityPlugin(args._[1], args);
+  if (args._[0] === 'mcp' && !args._[1] && args.antigravity) return antigravityMcp();
   if (args._[0] === 'hook' && args._[1] === 'antigravity') return antigravityHook(args._[2], args);
   const cwd = path.resolve(String(args.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd()));
   const config = loadConfig(cwd);
@@ -288,6 +307,7 @@ async function main() {
   audit [--all] [--json]
                        look for secrets in assistant logs and CarryContext files (exits 1 if found)
   mcp                  run the MCP server for this project (assistants start it)
+  mcp --antigravity    the Antigravity plugin's server: every Antigravity project, with the dashboard
   mcp setup|remove <assistant>
                        connect or disconnect claude, gemini, vscode or codex
   mcp status           which assistants are connected

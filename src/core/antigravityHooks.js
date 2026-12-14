@@ -109,8 +109,26 @@ function sessionStart(payload, loadConfig) {
   const doc = readText(paths(project.cwd).handoff);
   if (!doc || !doc.trim()) return {};
   const body = doc.length > MAX_INJECT_CHARS ? `${doc.slice(0, MAX_INJECT_CHARS)}\n\n… [truncated: call the CarryContext MCP tool get_handoff for the rest]` : doc;
-  const text = sanitize(body, { cwd: project.cwd, redact: config.redact }).text;
+  const text = sanitize(body, { cwd: project.cwd, redact: config.redact }).text + mcpProjectLine(project);
   return { injectSteps: [{ systemMessage: { systemMessage: text } }] };
+}
+
+/**
+ * Antigravity runs one CarryContext MCP server for every project, so the model has to name this
+ * one: the same name the server gives it (see `carrycontext mcp --antigravity`).
+ */
+function mcpProjectLine(project) {
+  if (project.isGlobal) return '';
+  try {
+    const { resolveProjects } = require('../mcp/projects');
+    const root = globalStoreRoot();
+    const projects = resolveProjects(root, [...require('./config').loadConfig(root).mcp.allowedProjects, ...antigravity.recentProjects(90)]);
+    const real = fs.realpathSync(project.cwd);
+    const found = projects.find((p) => !p.home && (p.cwd === project.cwd || p.cwd === real));
+    return found ? `\n\n_CarryContext MCP tools: pass \`project: "${found.name}"\` for this folder._` : '';
+  } catch {
+    return '';
+  }
 }
 
 const spoolDir = (cwd) => path.join(paths(cwd).inbox, 'antigravity'); // apart from Claude's inbox files

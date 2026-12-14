@@ -683,6 +683,36 @@
               "type": "boolean",
               "default": true,
               "description": "Lets a task's session write its result.md into the plan's folder in the store, and set the task to done."
+            },
+            "open_carrycontext": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity only: opens the CarryContext dashboard."
+            },
+            "app_get_dashboard": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: projects, the active handoff and saved handoffs by branch."
+            },
+            "app_read_handoff": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: opens one saved handoff or version."
+            },
+            "app_compact_now": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: Compact Now, which writes the handoff and its copies from recent sessions."
+            },
+            "app_sync_targets": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: copies the handoff to each assistant's file."
+            },
+            "app_resume_prompt": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: the prompt that starts a new chat from the handoff."
             }
           },
           "additionalProperties": {
@@ -697,7 +727,13 @@
             "suggest_placement": true,
             "link_session": true,
             "list_projects": true,
-            "report_task_result": true
+            "report_task_result": true,
+            "open_carrycontext": true,
+            "app_get_dashboard": true,
+            "app_read_handoff": true,
+            "app_compact_now": true,
+            "app_sync_targets": true,
+            "app_resume_prompt": true
           }
         },
         "carrycontext.mcp.maxResultChars": {

@@ -95,7 +95,7 @@ test('a tampered runtime file is reported, and a reinstall restores it', () => {
   assert.deepEqual(plugin.verify().missing, ['rules/AGENTS.md']);
 });
 
-test('the prototype folder is backed up, then replaced; its mcp_config.json stays', () => {
+test('the prototype folder is backed up, then replaced, MCP server included', () => {
   clean();
   fs.mkdirSync(path.join(PLUGIN, 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(PLUGIN, 'plugin.json'), JSON.stringify({ name: 'carrycontext' }));
@@ -106,8 +106,10 @@ test('the prototype folder is backed up, then replaced; its mcp_config.json stay
   assert.ok(res.backup && fs.existsSync(path.join(res.backup, 'scripts', 'hook.js')));
   assert.ok(!res.backup.includes(':'));
   assert.ok(!fs.existsSync(path.join(PLUGIN, 'scripts', 'hook.js')));
-  assert.equal(read('mcp_config.json'), '{"mcpServers":{}}');
-  assert.ok(fs.existsSync(path.join(PLUGIN, 'scripts', 'run-mcp.sh')));
+  assert.equal(fs.readFileSync(path.join(res.backup, 'mcp_config.json'), 'utf8'), '{"mcpServers":{}}');
+  assert.deepEqual(JSON.parse(read('mcp_config.json')), { mcpServers: { carrycontext: { command: 'sh', args: ['${PLUGIN_ROOT}/scripts/run-mcp.sh'] } } });
+  const mcp = read('scripts/run-mcp.sh');
+  assert.ok(mcp.includes(`NODE='${NODE}'`) && mcp.includes('mcp --antigravity') && !/\bnpx?\b/.test(mcp));
   assert.equal(plugin.verify().ok, true);
 });
 
@@ -123,11 +125,11 @@ test('a different plugin in the folder is refused and left alone', () => {
 test('remove deletes only what the manifest lists', () => {
   clean();
   plugin.install(opts);
-  fs.writeFileSync(path.join(PLUGIN, 'mcp_config.json'), '{}');
+  fs.writeFileSync(path.join(PLUGIN, 'notes.txt'), 'mine');
   const res = plugin.remove();
   assert.ok(res.removed > 5);
-  assert.deepEqual(res.left, ['mcp_config.json']);
-  assert.deepEqual(fs.readdirSync(PLUGIN), ['mcp_config.json']);
+  assert.deepEqual(res.left, ['notes.txt']);
+  assert.deepEqual(fs.readdirSync(PLUGIN), ['notes.txt']);
   assert.equal(plugin.verify().installed, false);
 });
 

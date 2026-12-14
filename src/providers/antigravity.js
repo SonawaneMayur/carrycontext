@@ -34,6 +34,19 @@ function rootOf(id) {
   return typeof root === 'string' && root && root !== id ? root : undefined;
 }
 
+/**
+ * The project folders Antigravity chats ran in during the last `days` days, from the index the hooks
+ * keep (never the global store). The Antigravity MCP server may read these, as if allowed by hand.
+ */
+function recentProjects(days = 90, now = Date.now()) {
+  const since = now - days * 86400000;
+  const dirs = new Set();
+  for (const e of Object.values(readIndex())) {
+    if (e && !e.isGlobal && typeof e.cwd === 'string' && path.isAbsolute(e.cwd) && (Number(e.updatedAt) || 0) >= since) dirs.add(e.cwd);
+  }
+  return [...dirs];
+}
+
 const realOr = (p) => {
   try {
     return fs.realpathSync(p);
@@ -117,13 +130,14 @@ function firstPrompt(file) {
   return undefined;
 }
 
-/** @type {import('./types').ProviderAdapter & {brainRoot: () => string, indexFile: () => string, readIndex: typeof readIndex, rootOf: typeof rootOf, transcriptFile: typeof transcriptFile}} */
+/** @type {import('./types').ProviderAdapter & {brainRoot: () => string, indexFile: () => string, readIndex: typeof readIndex, rootOf: typeof rootOf, transcriptFile: typeof transcriptFile, recentProjects: typeof recentProjects}} */
 module.exports = {
   id: 'antigravity',
   label: 'Antigravity',
   brainRoot,
   indexFile,
   readIndex,
+  recentProjects,
   rootOf,
   transcriptFile,
 

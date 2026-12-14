@@ -7,5 +7,6 @@ require('./lineage');
 require('./placement');
 require('./projects');
 require('./tasks');
+require('./app'); // the dashboard's: listed only by `carrycontext mcp --antigravity`
 
 module.exports = require('../registry');
