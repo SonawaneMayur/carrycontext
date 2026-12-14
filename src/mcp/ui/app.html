@@ -216,7 +216,8 @@
 
   /** Views by tab id. Later views add themselves here: {id, label, render(container)}. */
   const views = [];
-  const addView = (v) => views.push(v);
+  /** A view with an id already listed replaces it in place (so a real tab replaces its placeholder). */
+  const addView = (v) => { const i = views.findIndex((x) => x.id === v.id); if (i >= 0) views[i] = v; else views.push(v); };
 
   function renderHeader() {
     const d = state.data;
@@ -304,7 +305,8 @@
     addView({ id, label, render(box) { box.append(el('p', { class: 'muted' }, `${label} is coming in the next update. Use VS Code's CarryContext panel for it meanwhile.`)); } });
   }
 
-  // ---------- start ----------
+  // ---------- start (called after the view scripts below have added their tabs) ----------
+  function start() {
   rpc.on('ui/notifications/host-context-changed', (p) => { applyHostContext(p); });
   rpc.on('ui/notifications/tool-input', () => {});
   rpc.on('ui/notifications/tool-input-partial', () => {});
@@ -328,10 +330,13 @@
       if (!state.data) load({});
     })
     .catch((e) => setStatus(`Could not connect to the host: ${e.message}`, true));
+  }
 
-  // Exposed for the other views (added in later updates of this file) and for tests.
-  window.CarryContext = { rpc, callTool, el, renderMarkdown, addView, setStatus, run, state, render, projectArgs, copyText, day };
+  // Exposed for the view scripts (src/mcp/ui/views/*.js, inlined below by the server) and for tests.
+  window.CarryContext = { rpc, callTool, el, renderMarkdown, addView, setStatus, run, state, render, projectArgs, copyText, day, start };
 })();
 </script>
+<!-- carrycontext:views -->
+<script>window.CarryContext.start();</script>
 </body>
 </html>

@@ -11,13 +11,14 @@ const { sandbox } = require('./helpers/env');
 const env = sandbox();
 delete process.env.ANTIGRAVITY_BRAIN_DIR;
 delete process.env.CARRYCONTEXT_ANTIGRAVITY_INDEX;
-const { createServer, APP_URI } = require('../src/mcp/server');
+const { createServer, APP_URI, appHtml } = require('../src/mcp/server');
 const ag = require('../src/core/antigravityHooks');
 const { loadConfig } = require('../src/core/config');
 const { paths } = require('../src/core/handoff');
 test.after(() => env.cleanup());
 
-const HTML = fs.readFileSync(path.join(__dirname, '..', 'src', 'mcp', 'ui', 'app.html'), 'utf8');
+/** The page as served: app.html with every views/*.js inlined. */
+const HTML = appHtml();
 const FIX = path.join(__dirname, 'fixtures', 'antigravity');
 const SECRET = `sk-ant-api03-${'B'.repeat(40)}`;
 
@@ -54,6 +55,7 @@ test('mcp app: the --antigravity server serves the page and marks its tools', as
   assert.deepEqual(res._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
   const read = srv['resources/read']({ uri: APP_URI });
   assert.equal(read.contents[0].text, HTML);
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'src', 'mcp', 'ui', 'app.html')));
   assert.throws(() => srv['resources/read']({ uri: 'ui://carrycontext/../secret' }), /Unknown resource/);
 
   const tools = Object.fromEntries(srv['tools/list']({}).tools.map((t) => [t.name, t]));
@@ -102,8 +104,10 @@ test('mcp app: the page is self-contained and never turns text into HTML', () =>
   assert.doesNotMatch(HTML, /<(script|link|img|iframe)[^>]+(src|href)=/i, 'no outside files');
   assert.doesNotMatch(HTML, /https?:\/\//, 'no network addresses');
   assert.match(HTML, /default-src 'none'/);
+  assert.ok(!HTML.includes('carrycontext:views'), 'the view scripts were inlined at the marker');
   const scripts = [...HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-  assert.equal(scripts.length, 1);
-  assert.doesNotThrow(() => new vm.Script(scripts[0]), 'the script compiles');
+  assert.ok(scripts.length >= 2, 'the page script and the start call');
+  assert.match(scripts[scripts.length - 1], /^window\.CarryContext\.start\(\);$/, 'tabs start after every view has added itself');
+  scripts.forEach((s, i) => assert.doesNotThrow(() => new vm.Script(s), `script ${i} compiles`));
   for (const m of ['ui/initialize', 'ui/notifications/initialized', 'tools/call', 'ui/notifications/size-changed', 'ui/resource-teardown', 'ui/notifications/tool-result']) assert.ok(HTML.includes(`'${m}'`), m);
 });

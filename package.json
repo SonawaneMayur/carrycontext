@@ -713,6 +713,56 @@
               "type": "boolean",
               "default": true,
               "description": "Antigravity dashboard: the prompt that starts a new chat from the handoff."
+            },
+            "app_search": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: search the project's chats and saved handoffs."
+            },
+            "app_ask": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: answer a question from saved knowledge (local models unless API keys are allowed)."
+            },
+            "app_decisions": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: the decision log with its integrity check."
+            },
+            "app_pr_description": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: a PR description for the current branch."
+            },
+            "app_secret_audit": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: look for secrets in assistant logs and CarryContext files (values masked)."
+            },
+            "app_storage": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: disk use and what the next cleanup would do."
+            },
+            "app_storage_cleanup": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: clean up storage after a listed dry run (never removes a latest handoff)."
+            },
+            "app_lineage": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: the lineage graph, the same page as VS Code's."
+            },
+            "app_lineage_placement": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: where a chat belongs, with its links and suggestions."
+            },
+            "app_lineage_edit": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: link, unlink, confirm or dismiss a chat's placement, or add a web chat (writes the lineage graph only)."
             }
           },
           "additionalProperties": {
@@ -733,7 +783,17 @@
             "app_read_handoff": true,
             "app_compact_now": true,
             "app_sync_targets": true,
-            "app_resume_prompt": true
+            "app_resume_prompt": true,
+            "app_search": true,
+            "app_ask": true,
+            "app_decisions": true,
+            "app_pr_description": true,
+            "app_secret_audit": true,
+            "app_storage": true,
+            "app_storage_cleanup": true,
+            "app_lineage": true,
+            "app_lineage_placement": true,
+            "app_lineage_edit": true
           }
         },
         "carrycontext.mcp.maxResultChars": {

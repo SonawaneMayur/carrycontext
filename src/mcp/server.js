@@ -29,7 +29,21 @@ When you finish a task from a CarryContext plan (its brief has a Tag line), repo
 /** The dashboard (MCP Apps): one self-contained page, no network, no outside scripts. */
 const { APP_URI, APP_MIME } = require('./appUri');
 const APP_META = { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } };
-const appHtml = () => fs.readFileSync(path.join(__dirname, 'ui', 'app.html'), 'utf8');
+const UI_DIR = path.join(__dirname, 'ui');
+/**
+ * The page plus every src/mcp/ui/views/*.js, inlined in name order as one <script> each at the
+ * `<!-- carrycontext:views -->` marker, so each tab lives in its own file and the page stays self-contained.
+ */
+function appHtml() {
+  const page = fs.readFileSync(path.join(UI_DIR, 'app.html'), 'utf8');
+  const dir = path.join(UI_DIR, 'views');
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^[a-z0-9-]+\.js$/.test(n)).sort() : [];
+  const scripts = names.map((n) => {
+    const code = fs.readFileSync(path.join(dir, n), 'utf8').replace(/<\/(script)/gi, '<\\/$1');
+    return `<script>/* views/${n} */\n${code}\n</script>`;
+  });
+  return page.replace('<!-- carrycontext:views -->', () => scripts.join('\n'));
+}
 
 /**
  * @param {Object} opts
@@ -125,4 +139,4 @@ function finishDeep(value, project, config) {
 /** A tool failure the assistant can act on: reported in the result, as MCP specifies. */
 const toolError = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
-module.exports = { createServer, INSTRUCTIONS, APP_URI };
+module.exports = { createServer, INSTRUCTIONS, APP_URI, appHtml };
