@@ -223,18 +223,21 @@ check('Collect Task Results writes report.md and starts no terminal; nothing run
 });
 
 async function run() {
-  let failed = 0;
+  /** @type {string[]} */
+  const failures = [];
   for (const { name, fn } of checks) {
     try {
       await fn();
       console.log(`✔ ${name}`);
     } catch (e) {
-      failed++;
+      const why = (e && e.message) || String(e);
+      failures.push(`✖ ${name}: ${why.split('\n')[0].slice(0, 300)}`);
       console.error(`✖ ${name}\n  ${(e.stack || String(e)).replace(/\n/g, '\n  ')}`);
     }
   }
-  console.log(`${checks.length - failed} passed, ${failed} failed`);
-  if (failed) throw new Error(`${failed} of ${checks.length} VS Code checks failed`);
+  console.log(`${checks.length - failures.length} passed, ${failures.length} failed`);
+  // Repeated at the end, so the failing checks are found at the bottom of a long CI log.
+  if (failures.length) throw new Error(`${failures.length} of ${checks.length} VS Code checks failed:\n${failures.join('\n')}`);
 }
 
 module.exports = { run };

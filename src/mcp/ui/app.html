@@ -163,7 +163,11 @@
       if (last < s.length) out.push(s.slice(last));
       return out;
     };
-    const lines = String(text || '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
+    // Drop HTML comments (handoff markers) until none is left, so removing one can't join the
+    // pieces of another. The text is only ever set with textContent either way.
+    let src = String(text || ''), prev;
+    do { prev = src; src = src.replace(/<!--[\s\S]*?-->/g, ''); } while (src !== prev);
+    const lines = src.split('\n');
     let list = null, para = [];
     const flushPara = () => { if (para.length) { root.append(el('p', null, inline(para.join(' ')))); para = []; } };
     const flushList = () => { list = null; };

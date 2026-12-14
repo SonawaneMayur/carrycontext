@@ -105,7 +105,9 @@ test('mcp app: the page is self-contained and never turns text into HTML', () =>
   assert.doesNotMatch(HTML, /https?:\/\//, 'no network addresses');
   assert.match(HTML, /default-src 'none'/);
   assert.ok(!HTML.includes('carrycontext:views'), 'the view scripts were inlined at the marker');
-  const scripts = [...HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const scripts = [...HTML.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1]);
+  assert.equal((HTML.match(/<script\b/gi) || []).length, scripts.length, 'every script tag, in any case, is a plain inline one');
+  assert.doesNotMatch(HTML, /<script\b[^>]+>/i, 'no script tag has attributes (src, type, ...)');
   assert.ok(scripts.length >= 2, 'the page script and the start call');
   assert.match(scripts[scripts.length - 1], /^window\.CarryContext\.start\(\);$/, 'tabs start after every view has added itself');
   scripts.forEach((s, i) => assert.doesNotThrow(() => new vm.Script(s), `script ${i} compiles`));
