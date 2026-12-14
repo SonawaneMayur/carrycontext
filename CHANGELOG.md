@@ -32,6 +32,7 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 - The dashboard and the hooks were tested by running their scripts, not inside Antigravity's own window.
 - Whether Antigravity hides app-only tools from its model isn't confirmed.
 - Resume opens Antigravity on the folder; it can't reopen an exact chat.
+- The Antigravity plugin (hooks and dashboard) installs on macOS and Linux only; on Windows the install says so and changes nothing. Antigravity chats are still read into handoffs on Windows.
 
 ## [0.13.0] - 2026-12-12
 

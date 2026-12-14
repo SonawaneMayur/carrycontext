@@ -397,6 +397,7 @@ The dashboard is one self-contained page with no network access (a strict conten
 - The dashboard and the hooks were tested by running their scripts, not inside Antigravity's own window.
 - Whether Antigravity hides app-only tools from its model isn't confirmed. They only do what the panel can do.
 - Resume can't reopen an exact chat: Antigravity has no link for it.
+- The plugin (hooks and dashboard) installs on macOS and Linux only. Its hooks are shell scripts, and Antigravity on Windows hasn't been checked; on Windows the install says so and changes nothing. Reading Antigravity chats into handoffs works on Windows too.
 
 ## Summarizers
 

@@ -175,3 +175,11 @@ test('a node path with a single quote is quoted safely in run-hook.sh', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(run(env.home).stdout.trim(), '{}');
 });
+
+test('Windows: the install refuses before writing anything', () => {
+  clean();
+  assert.equal(plugin.supported('win32'), false);
+  assert.equal(plugin.supported('darwin') && plugin.supported('linux'), true);
+  assert.throws(() => plugin.install({ ...opts, platform: 'win32' }), /macOS and Linux only/);
+  assert.equal(fs.existsSync(PLUGIN), false, 'nothing was written');
+});

@@ -321,7 +321,7 @@ function activate(context) {
   function refreshAntigravityPlugin() {
     try {
       const version = context.extension.packageJSON.version;
-      if (!agPlugin.needsRefresh(version)) return;
+      if (!agPlugin.supported() || !agPlugin.needsRefresh(version)) return;
       const before = agPlugin.verify();
       agPlugin.install({ sourceRoot: context.extensionPath, nodePath: process.execPath, version });
       const altered = [...before.changed, ...before.missing];
@@ -769,6 +769,10 @@ function activate(context) {
     },
 
     'carrycontext.installAntigravityPlugin': async () => {
+      if (!agPlugin.supported()) {
+        vscode.window.showInformationMessage(`CarryContext: ${agPlugin.UNSUPPORTED}`);
+        return;
+      }
       const answer = await vscode.window.showWarningMessage(
         'Install the CarryContext plugin for Antigravity? It writes ~/.gemini/config/plugins/carrycontext/, which every Antigravity project shares: hooks that keep handoffs current, and a copy of CarryContext they run with this Node.js runtime. Nothing runs through npm.',
         { modal: true },

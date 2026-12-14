@@ -13,6 +13,14 @@ const { writeFile, readText, readJson, withLock, shellQuote, ensureDir } = requi
 const DESCRIPTION = 'Per-branch AI session handoffs, decision logs and lineage, shared between Antigravity, VS Code, Claude Code, Codex and Gemini CLI.';
 const REPO = 'https://github.com/SonawaneMayur/carrycontext';
 
+/**
+ * The plugin's hooks and MCP server start through POSIX shell scripts, and Antigravity on Windows
+ * (where it keeps its files, how it runs a hook's command) has not been checked: no install there.
+ * Antigravity chats are still read on Windows; only the plugin is missing.
+ */
+const supported = (platform = process.platform) => platform !== 'win32';
+const UNSUPPORTED = "The Antigravity plugin runs on macOS and Linux only for now: its hooks are shell scripts, and Antigravity on Windows hasn't been checked yet. Nothing was changed. Antigravity chats are still read into handoffs on Windows.";
+
 const pluginDir = () => process.env.CARRYCONTEXT_ANTIGRAVITY_PLUGIN_DIR || path.join(os.homedir(), '.gemini', 'config', 'plugins', 'carrycontext');
 const manifestPath = (dir = pluginDir()) => path.join(dir, 'manifest.json');
 const posix = (p) => p.split(path.sep).join('/');
@@ -119,7 +127,8 @@ function swapRuntime(dir, sourceRoot) {
  * @param {{sourceRoot: string, nodePath: string, version: string}} opts
  * @returns {{dir: string, version: string, files: number, backup?: string}}
  */
-function install({ sourceRoot, nodePath, version }) {
+function install({ sourceRoot, nodePath, version, platform = process.platform }) {
+  if (!supported(platform)) throw new Error(UNSUPPORTED);
   const dir = pluginDir();
   /** @type {string | undefined} */
   let backup;
@@ -244,4 +253,4 @@ function remove() {
   });
 }
 
-module.exports = { pluginDir, install, verify, remove, needsRefresh };
+module.exports = { pluginDir, install, verify, remove, needsRefresh, supported, UNSUPPORTED };
