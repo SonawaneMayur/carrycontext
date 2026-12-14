@@ -9,7 +9,7 @@ By **[Mayur Sonawane](https://github.com/SonawaneMayur)** · [GitHub repo](https
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)
 
-Compact your AI coding sessions into one portable `handoff.md`, then pick up the work in a new session or in another provider's assistant (Claude Code, Codex, Gemini CLI, Copilot, Cursor, or any chat via the clipboard).
+Compact your AI coding sessions into one portable `handoff.md`, then pick up the work in a new session or in another provider's assistant (Claude Code, Codex, Gemini CLI, Antigravity, Copilot, Cursor, or any chat via the clipboard).
 
 **Every feature on one page: [the cheat sheet](docs/CHEATSHEET.md).** In VS Code, **CarryContext: Getting Started** walks through each one with a button to try it.
 
@@ -37,7 +37,7 @@ To package it: `npx @vscode/vsce package`, then install the `.vsix` file.
 
 | Command | What it does |
 |---|---|
-| **Compact All** | Reads the newest session of each source provider (default: claude, codex, gemini) from the last 24h, merges them in time order, and writes the handoff everywhere |
+| **Compact All** | Reads the newest session of each source provider (default: claude, codex, gemini, antigravity) from the last 24h, merges them in time order, and writes the handoff everywhere |
 | **Create Handoff From a Specific Session…** | Pick one or more sessions by hand |
 | **Start Stories in Their Own Folders…** | A branch from the story's base, a folder next to the project (a git worktree) and a new window with a new chat, for each story (see [Working on several stories at once](#working-on-several-stories-at-once)) |
 | **Back Up Now** / **Restore From Backup…** | Copy this project's handoffs and usage to your backup folder, or put a backup back (see [Backups](#backups)) |
@@ -58,6 +58,7 @@ To package it: `npx @vscode/vsce package`, then install the `.vsix` file.
 | **Plan Tasks…** / **Start Task…** / **Collect Task Results** / **Accept Task** / **Remove Task Folder…** | Split a goal into tasks with a recommended model and effort each, work each in its own folder, then check the results against git |
 | **Place a Chat…** / **Place Unplaced Chats…** / **Undo Placement** | Say which chat a new chat continues, or which task it is part of |
 | `@carrycontext` in the Chat view | Ask about this project's handoffs, decisions, lineage and tasks, with citations; `/lineage`, `/plan`, `/collect`, `/place` |
+| **Install Antigravity Plugin** / **Remove Antigravity Plugin** | Hooks that keep handoffs current in Antigravity, and a dashboard there, from a pinned copy of CarryContext (see [Antigravity](#antigravity)) |
 | **Show Usage Report / Export Usage as CSV…** | Tokens, models, active time and estimated cost by branch, session, model, day and question, from the logs on your computer (see [Usage stats](#usage-stats)) |
 
 The status bar shows how long ago the handoff was updated. Click it to switch provider.
@@ -66,7 +67,7 @@ The status bar shows how long ago the handoff was updated. Click it to switch pr
 
 The CarryContext icon in the Activity Bar opens a panel:
 
-- **Search** (the box at the top): finds any session as you type: in every Claude Code, Codex and Gemini chat in this folder (including chats that were never saved) and in every `.md`, `.json` and `.log` file in every folder of `.carrycontext`, earlier handoff versions and copies included. Copies of a handoff count as one result. Typos are fine: "compoact" finds "compact" and "relese" finds "release". Matches in every word come first, then **Partly matching** ones. Every match is highlighted in the **Handoffs** list below (its session, the earlier versions that match, the latest handoff and the chat under Recent conversations), with its branch and groups opened up; clearing the box removes the highlights. Click a result to open its handoff, or to create one from a chat that has none, and select it in the list. With a summarizer LLM selected, **Ask AI** (or Cmd/Ctrl+Enter) asks it which sessions answer a question, such as "where did we decide to drop SQLite?". It sees only short excerpts of the best 20 matches (6 for the Apple on-device model), with secrets removed, and its answer links to them.
+- **Search** (the box at the top): finds any session as you type: in every Claude Code, Codex, Gemini and Antigravity chat in this folder (including chats that were never saved) and in every `.md`, `.json` and `.log` file in every folder of `.carrycontext`, earlier handoff versions and copies included. Copies of a handoff count as one result. Typos are fine: "compoact" finds "compact" and "relese" finds "release". Matches in every word come first, then **Partly matching** ones. Every match is highlighted in the **Handoffs** list below (its session, the earlier versions that match, the latest handoff and the chat under Recent conversations), with its branch and groups opened up; clearing the box removes the highlights. Click a result to open its handoff, or to create one from a chat that has none, and select it in the list. With a summarizer LLM selected, **Ask AI** (or Cmd/Ctrl+Enter) asks it which sessions answer a question, such as "where did we decide to drop SQLite?". It sees only short excerpts of the best 20 matches (6 for the Apple on-device model), with secrets removed, and its answer links to them.
 - **Latest handoff:** what every assistant reads now, with its ✅/⚠️/❌ verification counts.
 - **One folder per branch,** the checked-out one first and open. Inside it, **one row per session**: its title, what it was working on, and when. Hover for the goal, next steps, verification and the handoff's size; click to open it. Earlier versions are inside the row.
 - **Older branches:** branches with no handoff for 2 weeks, folded away.
@@ -94,7 +95,7 @@ Every session, task and plan gets a short **tag** (`cc-xxxxxx`), written in its 
 **Usage** in the panel (or **CarryContext: Show Usage Report**) shows what your AI work used, by feature, branch, session, model, day and question: replies, tokens, active time, estimated cost and electricity. Your branches are usually features or stories, so a branch's total is roughly what that feature cost to build.
 
 - **By feature.** A feature is the story ID in a branch name, so `feature/24114362` and `bugfix/24114362-x` count together; a branch without one is its own feature. Each feature shows its tokens and cost **per LLM**, active time, the span from first to last activity, and energy. The per-branch figures stay too.
-- **Local only.** Everything comes from the assistants' own logs on your computer (Claude Code's `~/.claude/projects`, Codex's `~/.codex/sessions`). Nothing is sent anywhere, and prices come from a table built into CarryContext, never from the internet.
+- **Local only.** Everything comes from the assistants' own logs on your computer (Claude Code's `~/.claude/projects`, Codex's `~/.codex/sessions`, Antigravity's `~/.gemini/antigravity/brain`). Nothing is sent anywhere, and prices come from a table built into CarryContext, never from the internet.
 - **Exact token counts.** Each reply counts once (Claude Code logs one reply as several lines), sub-agents included.
 - **Estimated cost** at Anthropic API list prices (built in, as of October 2026). On a Claude subscription you don't pay per token, so read it as what the same work would cost through the API. Models without a built-in price show "no price": add them, or your own rates, in `carrycontext.usage.prices`, or hide cost with `carrycontext.usage.showCost`.
 - **Active time** adds up the gaps between replies and skips breaks longer than 5 minutes.
@@ -103,7 +104,7 @@ Every session, task and plan gets a short **tag** (`cc-xxxxxx`), written in its 
 - **Machine:** the report names the computer by model and chip ("Mac17,7 · Apple M5 Max · 18 cores"), never by its name, which often contains yours.
 - **Export:** **Export Usage as CSV…** writes one row per session, branch, model and day, with the feature and machine. Text a spreadsheet would run as a formula is neutralized.
 - **A ledger that keeps up.** Totals per session are kept in `.carrycontext/usage.json` (git-ignored, no paths) and recomputed only when a log changes. A session whose log is gone keeps the totals it was recorded with, so a feature's cost stays complete even after Claude Code deletes old logs (after about 30 days by default). Delete the file to start over.
-- **Other LLMs:** Codex usage is included; OpenAI models have no built-in price, so set yours in `carrycontext.usage.prices`. Not included yet: Gemini CLI. Copilot and Cursor keep no usage logs on your computer.
+- **Other LLMs:** Codex and Antigravity usage are included; OpenAI and Gemini models have no built-in price, so set yours in `carrycontext.usage.prices`. Not included yet: Gemini CLI. Copilot and Cursor keep no usage logs on your computer.
 
 ## Where the handoff goes
 
@@ -114,7 +115,7 @@ Every session, task and plan gets a short **tag** (`cc-xxxxxx`), written in its 
 | `.carrycontext/handoffs/<branch>/<provider>-<session-name>--<short-description>.md` | A named copy of every handoff. Each session keeps its newest `carrycontext.handoffLimit` (default 10) |
 | `.claude/handoff.md` | Claude Code, injected at session start by the SessionStart hook |
 | `.codex/handoff.md` + block in `AGENTS.md` | Codex CLI |
-| `.gemini/handoff.md` + block in `GEMINI.md` | Gemini CLI |
+| `.gemini/handoff.md` + block in `GEMINI.md` | Gemini CLI, and Antigravity's agent (with `AGENTS.md`) |
 | `.github/handoff.md` + inlined in `.github/copilot-instructions.md` | Copilot Chat |
 | `.cursor/rules/handoff.mdc` (`alwaysApply`) | Cursor |
 
@@ -261,6 +262,8 @@ Keep this list short. Anything a project's files contain could try to talk an as
 
 All four are user settings, so a repo can't open up access. Tools only read local files; none writes, runs commands or uses the network, and every result is redacted again.
 
+**For Antigravity,** `carrycontext mcp --antigravity` is one server for all of Antigravity, with a dashboard. Its projects are the global store, the folders Antigravity chats used in the last 90 days and `carrycontext.mcp.allowedProjects`. It adds 16 tools, each with its own switch under `carrycontext.mcp.tools`: `open_carrycontext` and the app-only `app_*` tools the dashboard calls. Only `mcp --antigravity` offers them, never Claude Code, Gemini CLI or VS Code. See [Antigravity](#antigravity).
+
 ## PR descriptions from the handoff
 
 Reviewers see the diff, not why it looks that way. **PR Description From Handoff…** (or `carrycontext pr-body`) builds a "Why these changes" section for the checked-out branch from what CarryContext recorded:
@@ -367,6 +370,34 @@ Hooks run `.carrycontext/hooks/claude-hook.sh`. That script runs `bin/carryconte
 
 While VS Code is open, the extension checks every 30s for conversations in this folder with unsaved work. Once one has been idle for `carrycontext.autoUpdate.idleSeconds` (default 120), it's saved, each conversation on its own, so starting another conversation never leaves the last one unsaved. Claude Code's newest conversation is left to its hooks when they're installed; its earlier ones are saved this way. With an LLM summarizer, each save is one request; the default summary is free.
 
+## Antigravity
+
+CarryContext works with Antigravity, Google's VS Code-based IDE (the app and the editor), in four parts. The plugin and the dashboard are opt-in; reading chats is not.
+
+- **Chats.** CarryContext reads Antigravity's chats from `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` into handoffs, **Compact All**, usage stats, the secret audit and the lineage graph (in yellow). It never reads the model's thinking or file contents. `antigravity` is in the default `carrycontext.sources` and `carrycontext.audit.sources`. The handoff reaches Antigravity's agent through `GEMINI.md` and `AGENTS.md`, as it does for Gemini CLI. A chat with no project open goes to a global store, `~/.carrycontext/global/`, instead of a repo. A forked chat is linked as "continues" through Antigravity's `rootConversationId`; the link is marked automatic and can be unlinked.
+- **Plugin.** **Install Antigravity Plugin** (it asks first) or `carrycontext antigravity install [--node PATH]` writes `~/.gemini/config/plugins/carrycontext/`: `plugin.json`, `hooks.json`, `rules/AGENTS.md`, `skills/carrycontext/SKILL.md`, `mcp_config.json` and two scripts, `run-hook.sh` and `run-mcp.sh`. It holds its own copy of CarryContext's `bin/` and `src/` (no `node_modules`) and a `manifest.json` with the SHA-256 of every file. **Remove Antigravity Plugin** or `carrycontext antigravity remove` deletes only the files the manifest lists, inside that folder. `carrycontext antigravity status` shows whether every file still matches.
+- **Hooks.** `SessionStart` loads the current branch's handoff (secrets redacted, at most 6,000 characters, then a pointer to `get_handoff`) and tells the agent which `project` name to pass to the MCP tools. `Stop`, only when the agent is idle, writes a small payload to `.carrycontext/inbox/antigravity/`, and a detached worker updates the handoff under a lock. The extension processes any payload left over. Only listed fields are kept; the user's message is never stored. The CLI form is `carrycontext hook antigravity SessionStart|Stop`.
+- **Dashboard.** `carrycontext mcp --antigravity` (the plugin's `mcp_config.json` starts it) is one MCP server for all of Antigravity. Its tool `open_carrycontext` opens a dashboard (MCP Apps) in Antigravity's left sidebar or right pane:
+
+| Tab | What it does |
+|---|---|
+| **Handoffs** | The handoff, branches, sessions and versions; **Compact Now**, **Sync Targets**, **Copy Resume Prompt** |
+| **Search & Ask** | Search every chat and handoff, and ask a question about them. Ask uses only local models (Ollama, Apple on-device) unless you tick "Use API keys from the environment"; it can't use VS Code's language models |
+| **Lineage** | The same page as VS Code's, plus a "Place or link this chat" panel: link, unlink, confirm a guess, dismiss, keep as new thread, add a web chat |
+| **Decisions & tools** | The decision log with its integrity badge, a PR description, the secret audit (masked values), and storage use with a clean up. Clean up lists what it will remove first and runs only that exact plan |
+
+The dashboard is one self-contained page with no network access (a strict content security policy) and no SDK. Its tools are app-only (`app_*`) and do only what the panel can do; other projects are named, never shown by path.
+
+**Keeping the plugin as installed.** The plugin runs the Node.js it was installed with. `--node PATH` pins one (use a stable link such as `/opt/homebrew/bin/node`, so a Node upgrade doesn't break it); otherwise it pins the Node that ran the install. Hooks never look Node up on `PATH`. If the pinned Node is gone, a hook replies `{}` and never blocks a chat. When VS Code starts, the extension checks the manifest, restores any file that changed and warns which one, and it reinstalls the plugin after an extension update. A prototype plugin that was already there is backed up to `~/.carrycontext/backups/antigravity-plugin-<time>/` first. A plugin that isn't CarryContext's is never overwritten.
+
+**Resume and Switch To Provider.** For an Antigravity chat, the resume prompt is copied to the clipboard and Antigravity is opened on the folder (`open -a Antigravity <folder>`, macOS only; elsewhere the prompt is only copied). Paste it into a new chat.
+
+**Limits.**
+
+- The dashboard and the hooks were tested by running their scripts, not inside Antigravity's own window.
+- Whether Antigravity hides app-only tools from its model isn't confirmed. They only do what the panel can do.
+- Resume can't reopen an exact chat: Antigravity has no link for it.
+
 ## Summarizers
 
 | `carrycontext.summarizer.provider` | Notes |
@@ -403,6 +434,9 @@ node bin/carrycontext.js decisions --verify   # the decision log; exits 1 if it 
 node bin/carrycontext.js pr-body [--git-note] # "why these changes" for a pull request
 node bin/carrycontext.js audit [--all] [--json]  # secrets in assistant logs; exits 1 if found
 node bin/carrycontext.js mcp setup claude     # connect an assistant to the MCP server (also: remove, status)
+node bin/carrycontext.js mcp --antigravity    # the Antigravity plugin's server, with the dashboard
+node bin/carrycontext.js antigravity install [--node PATH]  # the Antigravity plugin (also: remove, status)
+node bin/carrycontext.js hook antigravity Stop  # what the plugin's hooks run (also: SessionStart)
 ```
 
 ## Extending
@@ -451,6 +485,8 @@ registerTool({
 - **Repos can't redirect your data:** the summarizer, its URL and redaction are user-only settings, so a cloned repo's `.vscode/settings.json` or `.carrycontext/config.json` can't send your conversation or API key elsewhere. Summaries go over https only (http only to localhost).
 - **The decision log shows tampering:** it is append-only and hash-chained, so a decision changed afterwards is flagged.
 - **The MCP server is local and read-only:** stdio only, no network, one project unless you allow others by name, every tool switchable, results redacted again.
+- **Zero npm at runtime:** CarryContext ships no dependencies, no `node_modules` and no `npx`, and runs no code it finds at run time. `test/no-npm-runtime.test.js` fails the build on a dependency, a `require` that isn't relative, `npm` or `npx` run by shipped code (only **Run checks**, behind its confirmation) or a remote script in shipped HTML.
+- **The Antigravity plugin is pinned and checked:** it is built from CarryContext's own files, runs one Node.js chosen at install (no `PATH` lookup), and has a SHA-256 manifest. The extension restores any file that changed and says which. The dashboard has no network access.
 - **The secret audit only reads:** it reports masked values with file and line, and never changes or sends a file.
 - **Usage stats stay local:** read from the logs on your computer and priced from a built-in table, with no network call. Question text in the report is redacted like a handoff, and the cache stores no paths.
 
@@ -495,8 +531,10 @@ src/mcp/server.js          MCP handlers: settings per call, allowlist, argument 
 src/mcp/registry.js        MCP tool registry and argument checking
 src/mcp/projects.js        which projects a server may read (its own + carrycontext.mcp.allowedProjects)
 src/mcp/tools/*.js         the MCP tools
+src/mcp/ui/                the Antigravity dashboard: one HTML page and its views
 src/mcp/clients.js         connecting assistants: config files, launcher, Codex snippet
 src/security/audit.js      secret audit of assistant logs and CarryContext files (read-only)
+src/core/antigravity*.js    the Antigravity plugin, its hooks and the global store
 src/providers/*.js         transcript readers and handoff targets per assistant
 src/llm/index.js           Anthropic, OpenAI, Gemini, Ollama, OpenAI-compatible clients
 src/core/sanitize.js       cleaning pipeline for everything written or sent (secrets, paths)
@@ -507,7 +545,7 @@ test/                      node:test suites; test/helpers/ has the sandbox, sess
 
 ## Caveats
 
-- Codex and Gemini transcript formats aren't documented and change between versions. Their readers are best-effort and tested against synthetic sessions in their known formats. Claude Code's reader was also tested against real transcripts.
+- Codex, Gemini and Antigravity transcript formats aren't documented and change between versions. Their readers are best-effort and tested against synthetic sessions in their known formats. Claude Code's reader was also tested against real transcripts.
 - The panel (`src/sidebar.js`) is tested against a stand-in for the VS Code API. The rest of the VS Code glue (`src/extension.js`) isn't covered by automated tests yet; everything it calls is.
 - `.carrycontext/.gitignore` excludes `handoff.md`, `handoffs/`, the inbox, state, usage and logs. In a git repo, the provider copies (`.claude/handoff.md`, `.codex/handoff.md`, ...) are added to `.git/info/exclude`, git's local ignore list, which is never committed and leaves your `.gitignore` alone. A copy you committed before stays tracked until you run `git rm --cached` on it. The Copilot target also writes the handoff into `.github/copilot-instructions.md`, which is your file and not ignored. Handoffs can contain anything from your conversations, so check that file before committing.
 
@@ -524,7 +562,7 @@ If you use CarryContext in research, a write-up, or a derived project, please cr
   author  = {Sonawane, Mayur},
   title   = {CarryContext: AI Session Handoffs},
   year    = {2026},
-  version = {0.13.0},
+  version = {0.14.0},
   url     = {https://github.com/SonawaneMayur/carrycontext},
   license = {MIT}
 }
