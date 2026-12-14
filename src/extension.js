@@ -89,7 +89,7 @@ function activate(context) {
       },
       prNotes: { sections: c.get('prNotes.sections', {}), maxChars: c.get('prNotes.maxChars', 6000), notesRef: c.get('prNotes.notesRef', 'carrycontext') },
       audit: {
-        sources: user('audit.sources', ['claude', 'codex', 'gemini']),
+        sources: user('audit.sources', ['claude', 'codex', 'gemini', 'antigravity']),
         includeStore: user('audit.includeStore', true),
         includeBackups: user('audit.includeBackups', true),
         maxFileMB: user('audit.maxFileMB', 256),

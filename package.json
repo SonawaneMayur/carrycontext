@@ -760,7 +760,8 @@
           "default": [
             "claude",
             "codex",
-            "gemini"
+            "gemini",
+            "antigravity"
           ],
           "scope": "machine",
           "markdownDescription": "Whose chat logs **Check for Leaked Secrets…** reads. User setting only: a repo can't hide findings."

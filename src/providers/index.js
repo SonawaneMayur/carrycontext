@@ -13,6 +13,7 @@ function registerProvider(adapter) {
 registerProvider(require('./claude'));
 registerProvider(require('./codex'));
 registerProvider(require('./gemini'));
+registerProvider(require('./antigravity'));
 
 // Target-only providers: we can hand context to them but cannot read their sessions.
 registerProvider({

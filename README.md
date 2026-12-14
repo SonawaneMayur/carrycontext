@@ -305,7 +305,7 @@ It uses the same patterns as redaction, so it reports exactly what redaction wou
 
 | Setting | Default | |
 |---|---|---|
-| `carrycontext.audit.sources` | `["claude", "codex", "gemini"]` | Whose logs are read |
+| `carrycontext.audit.sources` | `["claude", "codex", "gemini", "antigravity"]` | Whose logs are read |
 | `carrycontext.audit.includeStore` | `true` | Also CarryContext's `.carrycontext` files |
 | `carrycontext.audit.includeBackups` | `true` | Also CarryContext's backups |
 | `carrycontext.audit.maxFileMB` | `256` | Larger files are skipped and listed |

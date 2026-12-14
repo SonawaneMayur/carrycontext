@@ -408,18 +408,23 @@ function summaryLine(c) {
 }
 
 /**
- * The commands Run checks would run in a task's folder: carrycontext.tasks.checkCommands, else the
- * check, test and test:coverage scripts its package.json has. Nothing is run here.
+ * What Run checks would run in a task's folder: carrycontext.tasks.checkCommands, else the check, test
+ * and test:coverage scripts its package.json has. A derived command carries the script's raw body, so
+ * the user can see exactly what it would run. Nothing is run here.
  * @param {string} folder
  * @param {string[]} [configured]
+ * @returns {Array<{command: string, script?: string}>}
  */
-function checkCommands(folder, configured = []) {
-  if (configured.length) return configured;
+function checkPlan(folder, configured = []) {
+  if (configured.length) return configured.map((command) => ({ command }));
   const scripts = readJson(path.join(folder, 'package.json'), {})?.scripts || {};
-  return ['check', 'test', 'test:coverage'].filter((s) => typeof scripts[s] === 'string').map((s) => (s === 'test' ? 'npm test' : `npm run ${s}`));
+  return ['check', 'test', 'test:coverage'].filter((s) => typeof scripts[s] === 'string').map((s) => ({ command: s === 'test' ? 'npm test' : `npm run ${s}`, script: scripts[s] }));
 }
+
+/** Just the commands of checkPlan(). */
+const checkCommands = (folder, configured = []) => checkPlan(folder, configured).map((e) => e.command);
 
 /** The plans worth collecting first: active ones, newest first. */
 const activePlans = (cwd) => listPlans(cwd).filter((e) => e.plan.status !== 'done' && e.plan.status !== 'superseded').sort((a, b) => String(b.plan.created).localeCompare(String(a.plan.created)));
 
-module.exports = { OK, WARN, FAIL, NONE, covers, decisionsOf, collect, checkTask, renderReport, writeReport, summaryLine, checkCommands, evidenceOf, findTest, fitsTemplate, claimedFiles, activePlans, taskFolder, TaskError };
+module.exports = { OK, WARN, FAIL, NONE, covers, decisionsOf, collect, checkTask, renderReport, writeReport, summaryLine, checkCommands, checkPlan, evidenceOf, findTest, fitsTemplate, claimedFiles, activePlans, taskFolder, TaskError };
