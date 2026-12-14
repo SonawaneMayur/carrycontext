@@ -161,10 +161,14 @@ check('a handoff shows Resume and Copy tag lenses on its Tag line, and no Show l
   assert.ok(titles.includes('4:▶ Resume in Claude Code'), titles.join(' | '));
   const registered = (await vscode.commands.getCommands(true)).includes('carrycontext.showLineage');
   assert.equal(titles.includes('3:Show lineage'), registered);
-  // The same file without the marker is not a handoff.
-  fs.writeFileSync(file, '# notes\n\n- **Tag:** cc-mzatpq\n');
-  await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual(await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri), []);
+  // A file without the marker is not a handoff. A separate file, written before it is opened: rewriting
+  // the open one raced VS Code's reload from disk (over 300 ms on a busy CI runner).
+  const plain = path.join(project, 'lens-plain.md');
+  fs.writeFileSync(plain, '# notes\n\n- **Tag:** cc-mzatpq\n');
+  const plainUri = vscode.Uri.file(plain);
+  await vscode.window.showTextDocument(plainUri);
+  const none = (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', plainUri)) || [];
+  assert.deepEqual(none.map((l) => l.command?.title), []);
 });
 
 check('Copy Tag and Copy Session ID put the values on the clipboard', async () => {
