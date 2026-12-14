@@ -127,6 +127,13 @@ module.exports = {
   rootOf,
   transcriptFile,
 
+  // No documented link opens an Antigravity chat with a prompt (or an old conversation), so the app
+  // opens on the folder and the resume prompt waits in the clipboard. macOS only; elsewhere the
+  // prompt is copied as for any assistant without a launcher. Arguments, not a shell line.
+  launch: {
+    app: (cwd, platform = process.platform) => (platform === 'darwin' ? { command: 'open', args: ['-a', 'Antigravity', cwd] } : undefined),
+  },
+
   // Every conversation's transcripts (the index only says which project they belong to).
   auditFiles(cwd, { all = false } = {}) {
     const match = (n) => n === 'transcript.jsonl' || n === 'transcript_full.jsonl';

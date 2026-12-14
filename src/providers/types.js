@@ -73,7 +73,8 @@
  * @property {(ref: SessionRef) => {title?: string, records: UsageRecord[]}} [readUsage]  token usage from local logs; omit if the provider doesn't log it
  * @property {(cwd: string, opts?: {all?: boolean}) => string[]} [auditFiles]  every local file holding this provider's conversations, for the secret audit: this project's, or every project's with `all`
  * @property {HandoffTarget} [target]
- * @property {{terminal?: (prompt: string, quote: (s: string) => string) => string, vscodeCommand?: string}} [launch]
+ * @property {{terminal?: (prompt: string, quote: (s: string) => string) => string, vscodeCommand?: string, app?: (cwd: string, platform?: string) => {command: string, args: string[]} | undefined}} [launch]
+ *   app: a desktop app to open on the folder (run without a shell); the resume prompt goes to the clipboard
  * @property {{terminal?: (sessionId: string, quote: (s: string) => string) => string, idPattern?: RegExp, check?: () => Promise<{ok: boolean, reason?: string}>, exists?: (cwd: string, sessionId: string) => boolean, chat?: {extension: string, uri: (scheme: string, sessionId: string) => string}}} [resume]
  *   Reopening one existing session by its full id. terminal: the command to run, in the folder the session ran in.
  *   chat: the provider's VS Code extension can open the session in its chat panel through this link

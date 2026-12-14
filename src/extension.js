@@ -685,7 +685,8 @@ function activate(context) {
     'carrycontext.switchProvider': async () => {
       const dir = cwd();
       if (!dir) return;
-      const targets = listProviders().filter((p) => p.target);
+      // Antigravity has no handoff copy of its own (it reads GEMINI.md and AGENTS.md) but can be opened.
+      const targets = listProviders().filter((p) => p.target || p.launch?.app?.(dir));
       const pick = await vscode.window.showQuickPick(
         [
           ...targets.map((p) => ({ label: p.label, description: p.id, id: p.id })),
@@ -979,6 +980,13 @@ async function launch(cwd, providerId) {
       await vscode.env.clipboard.writeText(prompt);
       vscode.window.showInformationMessage(`Open ${provider.label} and paste. The resume prompt is in your clipboard.`);
     }
+  } else if (provider.launch?.app?.(cwd)) {
+    const { command, args } = /** @type {{command: string, args: string[]}} */ (provider.launch.app(cwd));
+    await vscode.env.clipboard.writeText(prompt);
+    require('child_process').execFile(command, args, (err) => {
+      if (err) vscode.window.showWarningMessage(`Couldn't open ${provider.label} (${err.message}). The resume prompt is in your clipboard: open this folder there and paste it into a new chat.`);
+      else vscode.window.showInformationMessage(`Opening this folder in ${provider.label}. The resume prompt is in your clipboard: paste it into a new chat.`);
+    });
   } else {
     await vscode.env.clipboard.writeText(prompt);
     vscode.window.showInformationMessage(`Handoff written for ${provider.label}. The resume prompt is in your clipboard.`);

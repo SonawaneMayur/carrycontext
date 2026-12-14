@@ -145,3 +145,10 @@ test('antigravity: ids from a planted index cannot leave the brain folder', asyn
   fs.writeFileSync(indexPath(), JSON.stringify({ '../../evil': { cwd } }));
   assert.deepEqual(await ag.listSessions(cwd), []);
 });
+
+test('antigravity: Resume opens the app on the folder (macOS, no shell); elsewhere there is no launcher', () => {
+  const dir = "/tmp/a folder with 'quotes'; rm -rf ~";
+  assert.deepEqual(ag.launch.app(dir, 'darwin'), { command: 'open', args: ['-a', 'Antigravity', dir] });
+  assert.equal(ag.launch.app(dir, 'linux'), undefined);
+  assert.equal(ag.launch.app(dir, 'win32'), undefined);
+});
