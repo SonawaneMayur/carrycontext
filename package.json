@@ -138,6 +138,16 @@
         "category": "CarryContext"
       },
       {
+        "command": "carrycontext.installAntigravityPlugin",
+        "title": "Install Antigravity Plugin",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.removeAntigravityPlugin",
+        "title": "Remove Antigravity Plugin",
+        "category": "CarryContext"
+      },
+      {
         "command": "carrycontext.selectSummarizer",
         "title": "Select Summarizer LLM…",
         "category": "CarryContext",
