@@ -2,7 +2,7 @@
 // @ts-check
 // CarryContext CLI. Claude Code hooks call it, and it also works on its own:
 //   carrycontext compact-all | sync | show | usage | prompt <provider> | decisions | pr-body | audit
-//                | mcp [setup|remove|status] | hook claude --payload FILE
+//                | mcp [setup|remove|status] | hook claude --payload FILE | hook antigravity <event>
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -38,8 +38,34 @@ const getApiKey = async (provider) => {
   return env ? process.env[env] : undefined;
 };
 
+/**
+ * `hook antigravity SessionStart|Stop`: Antigravity's payload on stdin, its reply on stdout. The
+ * project comes from the payload, not the working folder (the plugin's). Always replies, even on
+ * error, so a chat turn is never blocked. The worker run (--payload FILE) logs to hook.log.
+ */
+async function antigravityHook(event, args) {
+  const ag = require('../src/core/antigravityHooks');
+  const loadFor = (dir) => loadConfig(dir);
+  if (event === 'Stop' && args.payload) {
+    const res = await ag.processStop(String(args.payload), { loadConfig: loadFor, getApiKey });
+    if (res && 'ignored' in res) console.log(`${new Date().toISOString()} antigravity: ignored payload: ${res.ignored}`);
+    else if (res) console.log(`${new Date().toISOString()} antigravity: updated ${res.sessionFile || res.file}${res.warning ? ' (' + res.warning + ')' : ''}`);
+    return;
+  }
+  let reply = {};
+  try {
+    const payload = ag.readPayload(0);
+    if (event === 'SessionStart') reply = ag.sessionStart(payload, loadFor);
+    else if (event === 'Stop') ag.spoolStop(payload, __filename);
+  } catch (e) {
+    process.stderr.write(`carrycontext: ${e instanceof Error ? e.message : e}\n`);
+  }
+  process.stdout.write(JSON.stringify(reply) + '\n');
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (args._[0] === 'hook' && args._[1] === 'antigravity') return antigravityHook(args._[2], args);
   const cwd = path.resolve(String(args.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd()));
   const config = loadConfig(cwd);
   const ignored = ignoredProjectSettings(cwd);
@@ -221,7 +247,9 @@ async function main() {
   mcp status           which assistants are connected
   start-story --id ID --title T [--base B] [--branch NAME] [--no-fetch] [--dry-run]
                        start a story on its own branch, in its own folder (git worktree)
-  hook claude          used by Claude Code hooks (reads --payload FILE)`);
+  hook claude          used by Claude Code hooks (reads --payload FILE)
+  hook antigravity SessionStart|Stop
+                       used by the Antigravity plugin's hooks (payload on stdin)`);
   }
 }
 

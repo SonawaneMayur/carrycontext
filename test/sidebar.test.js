@@ -151,7 +151,7 @@ test('empty states, and the newest conversations at the bottom', async () => {
   const tree = panel(cwd);
   const root = await tree.getChildren();
   assert.deepEqual(labels(root), ['No handoff yet: click to Compact All', 'Saved handoffs will appear here', 'Usage', 'Recent conversations']);
-  assert.deepEqual(labels(await tree.getChildren(root[3])), ['No conversations from claude, codex, gemini in this folder yet']);
+  assert.deepEqual(labels(await tree.getChildren(root[3])), ['No conversations from claude, codex, gemini, antigravity in this folder yet']);
 
   for (let i = 0; i < 7; i++) writeClaude(cwd, `c${i}`, [{ role: 'user', text: `Conversation ${i}` }]);
   const rows = await tree.getChildren(root[3]);

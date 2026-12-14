@@ -64,7 +64,7 @@ const { DEFAULT_TIERS, normalizeTiers } = require('./advisor');
 /** @type {Config} */
 const DEFAULTS = {
   summarizer: { provider: 'none', model: '', baseUrl: '' },
-  sources: ['claude', 'codex', 'gemini'],
+  sources: ['claude', 'codex', 'gemini', 'antigravity'],
   targets: ['claude', 'codex', 'gemini'],
   lookbackHours: 24,
   handoffLimit: 10,

@@ -354,6 +354,7 @@ function renderHtml(nonce) {
   .p-claude { --c: var(--vscode-charts-orange); }
   .p-codex { --c: var(--vscode-charts-green); }
   .p-gemini { --c: var(--vscode-charts-blue); }
+  .p-antigravity { --c: var(--vscode-charts-yellow); }
   .p-other { --c: var(--vscode-charts-purple); }
   .p-none { --c: var(--vscode-charts-foreground, var(--vscode-foreground)); }
   .l0 { --l: var(--vscode-charts-blue); } .l1 { --l: var(--vscode-charts-green); } .l2 { --l: var(--vscode-charts-orange); }
@@ -410,7 +411,7 @@ function renderHtml(nonce) {
   const detailBox = $('detail'), tip = $('tip'), statusBox = $('status');
   const NS = chart.namespaceURI;
   const ROW_H = 28, LANE_W = 14, PAD = 16, BUFFER = 6, BUCKET = 64, MAX_LIST = 2000;
-  const PROVIDERS = { claude: 'p-claude', codex: 'p-codex', gemini: 'p-gemini' };
+  const PROVIDERS = { claude: 'p-claude', codex: 'p-codex', gemini: 'p-gemini', antigravity: 'p-antigravity' };
   const saved = vscode.getState() || {};
   const filter = { branch: '', provider: '', kind: '', topic: '', text: '' };
   const selects = { branch: $('f-branch'), provider: $('f-provider'), kind: $('f-kind'), topic: $('f-topic') };

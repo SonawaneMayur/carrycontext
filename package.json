@@ -473,7 +473,8 @@
           "default": [
             "claude",
             "codex",
-            "gemini"
+            "gemini",
+            "antigravity"
           ],
           "description": "Providers whose session transcripts are read when compacting."
         },
