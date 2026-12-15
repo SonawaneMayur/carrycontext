@@ -468,6 +468,10 @@ function activateBranch(cwd, config, branch = currentBranch(cwd)) {
   const previous = state.activeBranch;
   let inheritedFrom;
 
+  // A handoff written straight to .carrycontext/handoff.md (by /compact-all, or by hand) after
+  // its branch's copy is the newer one: keep it before the branch copy is put back in its place.
+  const kept = previous ? saveActiveHandoff(cwd, config, previous) : false;
+
   if (!fs.existsSync(bp.handoff)) {
     const activeDoc = readText(p.handoff);
     if (activeDoc && previous && previous !== branch) {
@@ -486,7 +490,8 @@ function activateBranch(cwd, config, branch = currentBranch(cwd)) {
   }
 
   const doc = readText(bp.handoff);
-  if (doc && readText(p.handoff) !== doc) {
+  // Also sync a handoff just kept above: written by hand, its provider copies may be older.
+  if (doc && (readText(p.handoff) !== doc || (kept && previous === branch))) {
     writeFile(p.handoff, doc);
     syncTargets(cwd, config, doc);
   }
@@ -496,6 +501,26 @@ function activateBranch(cwd, config, branch = currentBranch(cwd)) {
   }
   ensureGitignore(cwd);
   return { branch, changed: previous !== undefined && previous !== branch, inheritedFrom };
+}
+
+/**
+ * The active handoff (.carrycontext/handoff.md) belongs to the branch in state.activeBranch. When
+ * it differs from that branch's copy and was written later, it was written directly (the
+ * /compact-all command writes only that file, then syncs), so it is saved as the branch's copy,
+ * cleaned like every other write. Without this, the next activateBranch (run by every Claude Code
+ * or Copilot SessionStart hook) would put the older branch copy back over it.
+ * @returns {boolean} whether the branch's copy was updated
+ */
+function saveActiveHandoff(cwd, config, branch = loadState(cwd).activeBranch) {
+  if (!branch) return false;
+  const active = paths(cwd).handoff;
+  const stored = branchPaths(cwd, branch).handoff;
+  const doc = readText(active);
+  if (!doc) return false;
+  const old = readText(stored);
+  if (old === doc || (old && mtime(active) <= mtime(stored))) return false;
+  writeFile(stored, cleanDoc(doc, cwd, config));
+  return true;
 }
 
 /**
@@ -894,6 +919,7 @@ module.exports = {
   startStory,
   updateHandoff,
   activateBranch,
+  saveActiveHandoff,
   listSavedHandoffs: listSaved,
   syncTargets,
   resumePrompt,

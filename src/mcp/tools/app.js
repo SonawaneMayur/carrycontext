@@ -5,7 +5,7 @@
 // catalog lists them, relative to the project, and only a file the catalog lists can be read.
 const { registerTool, ToolError } = require('../registry');
 const { APP_URI } = require('../appUri');
-const { paths, gatherSessions, updateHandoff, syncTargets, resumePrompt } = require('../../core/handoff');
+const { paths, gatherSessions, updateHandoff, saveActiveHandoff, syncTargets, resumePrompt } = require('../../core/handoff');
 const { catalog } = require('../../core/catalog');
 const { readHandoffText } = require('../../core/pack');
 const { currentBranch } = require('../../core/git');
@@ -145,7 +145,9 @@ registerTool({
   writes: true,
   idempotent: true,
   run({ project }) {
-    const files = syncTargets(project.cwd, loadConfig(project.cwd)).map((f) => rel(project.cwd, f));
+    const config = loadConfig(project.cwd);
+    saveActiveHandoff(project.cwd, config);
+    const files = syncTargets(project.cwd, config).map((f) => rel(project.cwd, f));
     return { text: files.length ? `Synced ${files.join(', ')}.` : 'No handoff to sync yet.', structured: { files } };
   },
 });

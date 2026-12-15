@@ -3,7 +3,7 @@
 // inject it into new sessions, and the /compact-all slash command.
 const fs = require('fs');
 const path = require('path');
-const { paths, updateHandoff, syncTargets } = require('./handoff');
+const { paths, updateHandoff, saveActiveHandoff, syncTargets } = require('./handoff');
 const { writeFile, readJson, readText, listFiles, mtime } = require('./util');
 const { runCliShell } = require('./launcher');
 const { excludeLocally } = require('./git');
@@ -138,6 +138,7 @@ async function processPayload(cwd, payloadFile, config, getApiKey) {
     if (fs.statSync(claimed).size > MAX_PAYLOAD_BYTES) return { ignored: 'payload is too large' };
     const payload = readJson(claimed, {});
     if (payload.command === 'sync') {
+      saveActiveHandoff(cwd, config);
       syncTargets(cwd, config);
       return { file: paths(cwd).handoff };
     }
