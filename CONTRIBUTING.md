@@ -87,9 +87,13 @@ Rules that keep the project safe:
    - Download the `.vsix` and `SHA256SUMS.txt` from the release and check `shasum -a 256 -c SHA256SUMS.txt`.
    - Go to https://marketplace.visualstudio.com/manage/publishers/sonawanemayur, open **CarryContext → … → Update**, and upload the `.vsix`.
    - Wait for **Verifying** to change to **Published**, then check https://marketplace.visualstudio.com/items?itemName=sonawanemayur.carrycontext.
+6. **Open VSX, by hand.** VS Code forks (Cursor, Antigravity, Windsurf, VSCodium) install extensions from Open VSX, not the Marketplace. Publish the same checked `.vsix` there:
+   - **Once:** sign in at https://open-vsx.org with GitHub, link an Eclipse account and sign the Publisher Agreement in your profile, then create the namespace with a token: `OVSX_PAT=<token> npx --yes ovsx@0 create-namespace sonawanemayur`.
+   - **Each release:** create an access token at https://open-vsx.org/user-settings/tokens, then run `read -rs OVSX_PAT && export OVSX_PAT && npx --yes ovsx@0 publish carrycontext-0.3.0.vsix` (it reads the token from `OVSX_PAT`, so it never appears in your shell history). Delete the token afterwards.
+   - Check https://open-vsx.org/extension/sonawanemayur/carrycontext shows the new version.
 
-If releases become frequent, automate step 5 with a short-lived token stored as an environment secret that needs a maintainer's approval, or with Microsoft Entra ID sign-in (no stored token). See SECURITY.md for the risks.
+If releases become frequent, automate steps 5 and 6 with a short-lived token stored as an environment secret that needs a maintainer's approval, or with Microsoft Entra ID sign-in (no stored token). See SECURITY.md for the risks.
 
 ## Reporting bugs and security issues
 
-Bugs: open an issue with the template. Security problems: please follow [SECURITY.md](SECURITY.md) and report privately.
+Bugs and ideas: run **CarryContext: Report an Issue or Suggest an Idea…** in VS Code (it fills in your versions and setup, with secrets and paths removed), or open an issue with the template. Security problems: please follow [SECURITY.md](SECURITY.md) and report privately.

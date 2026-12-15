@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please **don't paste handoffs or transcripts that contain secrets or private code**.
+        Thanks for reporting! **CarryContext: Report an Issue or Suggest an Idea…** in VS Code fills in the versions and setup below for you, with secrets and your paths removed.
+        Please **don't paste handoffs or transcripts that contain secrets or private code**.
         For security problems, use the private report described in SECURITY.md instead.
   - type: textarea
     id: what
@@ -27,7 +28,7 @@ body:
     attributes:
       label: Which assistant's session?
       multiple: true
-      options: [Claude Code, Codex CLI, Gemini CLI, Copilot, Cursor, Other]
+      options: [Claude Code, Codex CLI, Gemini CLI, Antigravity, Copilot, Cursor, Other]
   - type: input
     id: versions
     attributes:
@@ -38,5 +39,5 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Output from View → Output → CarryContext (remove anything private)
+      label: Setup and log (from Report an Issue, or View → Output → CarryContext; remove anything private)
       render: text
