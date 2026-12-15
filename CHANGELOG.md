@@ -4,6 +4,15 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Report an Issue or Suggest an Idea…** (Command Palette, or the **…** menu of the Handoffs view) opens GitHub's new-issue form in your browser, already filled in. A bug report gets your CarryContext, editor and OS versions, your sources and summarizer, which integrations are installed (Claude Code hooks, MCP connections, the Antigravity plugin) and the latest 20 lines of `.carrycontext/hook.log`. Secrets, your home folder, the project path and your user name are always removed, even with redaction turned off. **Show Details** shows the exact text first. Nothing is sent until you submit the issue on GitHub. An idea opens the feature form with nothing filled in.
+- **Open VSX.** CarryContext is published to [Open VSX](https://open-vsx.org/extension/sonawanemayur/carrycontext) too, so Cursor, Antigravity, Windsurf and VSCodium can install it from their Extensions view. The maintainer steps are in CONTRIBUTING.md.
+
+### Changed
+
+- The bug report template lists Antigravity, and its log field also accepts what **Report an Issue** fills in.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added

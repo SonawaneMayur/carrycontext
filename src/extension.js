@@ -182,6 +182,7 @@ function activate(context) {
   require('./features/lineage').register({ context, cwd, output }); // CarryContext: Show Lineage
   require('./features/tasks').register(context, { cwd, config, getApiKey, output }); // Plan Tasks…, Start Task…, Collect Task Results, /plan, /collect
   require('./features/placement').register(context, { cwd, config, getApiKey, log: (line) => output.appendLine(line), refresh: () => tree.refresh() }); // placing new chats
+  require('./features/reportIssue').register(context, { cwd, config }); // Report an Issue…
   // The panel's filter button: the context key picks which of its two icons is shown.
   const showCurrentOnly = async (on) => {
     await context.workspaceState.update('currentBranchOnly', on);
