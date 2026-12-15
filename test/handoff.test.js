@@ -607,3 +607,73 @@ test('a broken lineage graph never stops a save: no Tag, Parent or Task, but Ses
   assert.match(res.doc, /^- \*\*Topics:\*\* #pay/m);
   assert.doesNotMatch(h.resumePrompt(cwd, 'codex'), /CarryContext tag/);
 });
+
+// /compact-all writes .carrycontext/handoff.md directly and syncs. The next SessionStart hook runs
+// activateBranch, which used to put the branch's older copy back over it (found 2026-12-15).
+const directDoc = (title) => `<!-- carrycontext:handoff v1 -->\n# Handoff: ${title}\n\n## Next steps\n\n1. Ship ${title}\n`;
+/** A git project with a handoff on main, then `branch` checked out and activated (it gets its own copy). */
+const onBranch = (branch) => {
+  const cwd = env.project({ git: true });
+  fs.mkdirSync(path.join(cwd, '.carrycontext'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.carrycontext', 'handoff.md'), directDoc('main'));
+  h.activateBranch(cwd, config());
+  git(cwd, 'checkout', '-q', '-b', branch);
+  h.activateBranch(cwd, config());
+  const stored = path.join(cwd, '.carrycontext', 'branches', branch.replace('/', '__'), 'handoff.md');
+  assert.ok(fs.existsSync(stored), 'the branch has its own copy');
+  return { cwd, stored };
+};
+const ago = (file, seconds) => {
+  const t = new Date(Date.now() - seconds * 1000);
+  fs.utimesSync(file, t, t);
+};
+
+test('a handoff written straight to handoff.md survives the next activate', { skip: !hasGit && 'git missing' }, () => {
+  const { cwd, stored } = onBranch('feature/direct');
+  ago(stored, 60);
+
+  fs.writeFileSync(path.join(cwd, '.carrycontext', 'handoff.md'), directDoc('direct'));
+  h.activateBranch(cwd, config()); // what the SessionStart hook runs
+
+  assert.match(read(path.join(cwd, '.carrycontext', 'handoff.md')), /Ship direct/);
+  assert.match(read(stored), /Ship direct/);
+  assert.match(read(path.join(cwd, '.claude', 'handoff.md')), /Ship direct/);
+});
+
+test('switching branches keeps a directly written handoff with the branch it was written on', { skip: !hasGit && 'git missing' }, () => {
+  const { cwd, stored } = onBranch('feature/keep');
+  ago(stored, 60);
+  fs.writeFileSync(path.join(cwd, '.carrycontext', 'handoff.md'), directDoc('keep'));
+
+  git(cwd, 'checkout', '-q', 'main');
+  h.activateBranch(cwd, config());
+  assert.doesNotMatch(read(path.join(cwd, '.carrycontext', 'handoff.md')), /Ship keep/, 'main gets its own handoff');
+
+  git(cwd, 'checkout', '-q', 'feature/keep');
+  h.activateBranch(cwd, config());
+  assert.match(read(path.join(cwd, '.carrycontext', 'handoff.md')), /Ship keep/, 'back on the branch, its handoff is back');
+});
+
+test('a branch copy newer than handoff.md still replaces it', { skip: !hasGit && 'git missing' }, () => {
+  const { cwd, stored } = onBranch('feature/newer');
+  const active = path.join(cwd, '.carrycontext', 'handoff.md');
+  fs.writeFileSync(active, directDoc('old'));
+  ago(active, 60);
+  fs.writeFileSync(stored, directDoc('new'));
+
+  assert.equal(h.saveActiveHandoff(cwd, config()), false);
+  h.activateBranch(cwd, config());
+  assert.match(read(active), /Ship new/);
+});
+
+test('saveActiveHandoff (run by sync) saves the active handoff as the branch copy, cleaned', { skip: !hasGit && 'git missing' }, () => {
+  const { cwd, stored } = onBranch('feature/sync');
+  ago(stored, 60);
+  fs.writeFileSync(path.join(cwd, '.carrycontext', 'handoff.md'), `${directDoc('sync')}\nSee ${path.join(cwd, 'src', 'a.js')}\n`);
+
+  assert.equal(h.saveActiveHandoff(cwd, config()), true);
+  const saved = read(stored);
+  assert.match(saved, /Ship sync/);
+  assert.ok(!saved.includes(cwd), 'the project path is shortened, as in every other write');
+  assert.equal(h.saveActiveHandoff(cwd, config()), false, 'nothing to do the second time');
+});
