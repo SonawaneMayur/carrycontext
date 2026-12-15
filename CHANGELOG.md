@@ -4,9 +4,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
-### Fixed
+## [0.15.0] - 2026-12-15
 
-- **A handoff written by `/compact-all` was undone by the next session start.** `/compact-all` writes `.carrycontext/handoff.md` and syncs it, but not the branch's own copy in `.carrycontext/branches/<branch>/`. The next `SessionStart` hook (in Claude Code after `/clear` or `/compact`, or in a VS Code Agents-window session, which also runs these hooks) put the branch's older copy back. Now a `handoff.md` that is newer than its branch's copy is saved as that copy (cleaned like every other write) before anything else, by every branch switch and session start, and by **sync**, the dashboard's **Sync Targets** and the hooks' fallback sync. The same fix keeps a version you chose to make the latest handoff in the sidebar. A branch copy that is newer than `handoff.md` still replaces it.
 ### Added
 
 - **Report an Issue or Suggest an Idea…** (Command Palette, or the **…** menu of the Handoffs view) opens GitHub's new-issue form in your browser, already filled in. A bug report gets your CarryContext, editor and OS versions, your sources and summarizer, which integrations are installed (Claude Code hooks, MCP connections, the Antigravity plugin) and what `.carrycontext/hook.log` holds: its routine handoff updates are only counted, because their file names are made from your requests, and only its errors and other messages are shown, at most 10, with handoff and transcript names replaced by `<handoff file>` and `<transcript>`. Secrets, your home folder, the project path and your user name are always removed, even with redaction turned off. **Show Details** shows the exact text first, read-only. Nothing is sent until you submit the issue on GitHub. An idea opens the feature form with nothing filled in.
@@ -15,6 +14,10 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 ### Changed
 
 - The bug report template lists Antigravity, and its log field also accepts what **Report an Issue** fills in.
+
+### Fixed
+
+- **A handoff written by `/compact-all` was undone by the next session start.** `/compact-all` writes `.carrycontext/handoff.md` and syncs it, but not the branch's own copy in `.carrycontext/branches/<branch>/`. The next `SessionStart` hook (in Claude Code after `/clear` or `/compact`, or in a VS Code Agents-window session, which also runs these hooks) put the branch's older copy back. Now a `handoff.md` that is newer than its branch's copy is saved as that copy (cleaned like every other write) before anything else, by every branch switch and session start, and by **sync**, the dashboard's **Sync Targets** and the hooks' fallback sync. The same fix keeps a version you chose to make the latest handoff in the sidebar. A branch copy that is newer than `handoff.md` still replaces it.
 
 ## [0.14.0] - 2026-12-14
 
@@ -324,7 +327,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 - First release: Compact All, Claude Code hooks (PreCompact, SessionEnd, SessionStart), `/compact-all` command, named handoffs, sidebar panel, status bar menu, Switch To Provider for Claude Code, Codex, Gemini CLI, Copilot and Cursor, optional LLM summarizers (Anthropic, OpenAI, Gemini, Ollama, OpenAI-compatible).
 
-[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.11.0...v0.12.0
