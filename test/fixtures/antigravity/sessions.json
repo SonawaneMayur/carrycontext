@@ -1,0 +1,14 @@
+{
+  "conv-aaa": {
+    "cwd": "__CWD__",
+    "isGlobal": false,
+    "transcriptPath": "x",
+    "updatedAt": 1,
+    "rootConversationId": "conv-root"
+  },
+  "conv-other": {
+    "cwd": "/somewhere/else",
+    "isGlobal": false,
+    "updatedAt": 1
+  }
+}

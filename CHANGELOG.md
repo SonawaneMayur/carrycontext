@@ -4,6 +4,36 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-14
+
+### Added
+
+- **Antigravity chats.** CarryContext reads Antigravity's chats (`~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`) into handoffs, **Compact All**, usage stats, the secret audit and lineage (yellow). It never reads the model's thinking or file contents. `antigravity` is in the default `carrycontext.sources` and `carrycontext.audit.sources`. The handoff reaches Antigravity's agent through `GEMINI.md` and `AGENTS.md`, as it does for Gemini CLI.
+- **Antigravity plugin (opt-in).** **Install Antigravity Plugin** (asks first), **Remove Antigravity Plugin** and `carrycontext antigravity install [--node PATH] | remove | status` write `~/.gemini/config/plugins/carrycontext/`: hooks, a rule, a skill, an MCP config and two launch scripts, with its own copy of CarryContext's `bin/` and `src/` (no `node_modules`) and a `manifest.json` with the SHA-256 of every file. When VS Code starts, the extension checks the manifest, restores any changed file and warns which changed; it also reinstalls after an extension update. `--node` pins a Node.js path (use a stable link such as `/opt/homebrew/bin/node`); otherwise the Node that ran the install is pinned. Hooks never look Node up on `PATH`, and if the pinned Node is gone they reply `{}` and never block a chat. A prototype plugin that was there is backed up to `~/.carrycontext/backups/antigravity-plugin-<time>/`, a plugin that isn't CarryContext's is never overwritten, and Remove deletes only files the manifest lists.
+- **Antigravity hooks.** `SessionStart` loads the current branch's handoff (secrets redacted, at most 6,000 characters, then a pointer to `get_handoff`) and tells the agent which `project` name to pass to the MCP tools. `Stop`, only when the agent is idle, writes a small payload to `.carrycontext/inbox/antigravity/`, and a detached worker updates the handoff under a lock (trigger `antigravity:Stop`); the extension processes any payload left over. Only listed fields are kept, and the user's message is never stored. The CLI is `carrycontext hook antigravity SessionStart|Stop`.
+- **Chats with no project open** go to a global store, `~/.carrycontext/global/`, instead of a repo. **Forked chats** are linked as "continues" through Antigravity's `rootConversationId`, marked automatic, and can be unlinked.
+- **Resume and Switch To Provider for Antigravity.** The resume prompt is copied to the clipboard and Antigravity is opened on the folder (`open -a Antigravity <folder>`, macOS only; elsewhere the prompt is only copied). Antigravity has no link that reopens one exact chat.
+- **Dashboard in Antigravity.** `carrycontext mcp --antigravity` is one MCP server for all of Antigravity. It reads the global store, the folders Antigravity chats used in the last 90 days and `carrycontext.mcp.allowedProjects`. Its tool `open_carrycontext` opens a dashboard (MCP Apps) in Antigravity's left sidebar or right pane, with four tabs: **Handoffs** (handoff, branches, sessions, versions, **Compact Now**, **Sync Targets**, **Copy Resume Prompt**), **Search & Ask**, **Lineage** (with a "Place or link this chat" panel: link, unlink, confirm a guess, dismiss, keep as new thread, add a web chat) and **Decisions & tools** (decision log with its integrity badge, PR description, secret audit with masked values, storage use and clean up). Ask uses only local models (Ollama, Apple on-device) unless "Use API keys from the environment" is ticked; it can't use VS Code's language models. Clean up lists what it will remove and runs only that exact plan. The page is one self-contained file with no network access (a strict content security policy) and no SDK.
+- **Zero npm at runtime.** A test (`test/no-npm-runtime.test.js`) fails the build on a dependency, a `require` that isn't relative, `npm` or `npx` run by shipped code (one is allowed: **Run checks**, behind its confirmation) or a remote script in shipped HTML.
+
+### Changed
+
+- The MCP server has 16 more switches under `carrycontext.mcp.tools`: `open_carrycontext` and the dashboard's tools, `app_get_dashboard`, `app_read_handoff`, `app_compact_now`, `app_sync_targets`, `app_resume_prompt`, `app_search`, `app_ask`, `app_decisions`, `app_pr_description`, `app_secret_audit`, `app_storage`, `app_storage_cleanup`, `app_lineage`, `app_lineage_placement` and `app_lineage_edit`. They are offered only by `mcp --antigravity`, never to Claude Code, Gemini CLI or VS Code, and they do only what the panel does. Other projects are named, never shown by path.
+- **Run checks** (task plans) shows one confirmation that lists every command, with the full `package.json` script each runs, before anything runs.
+- The lineage page's script is shared between VS Code and the dashboard (`src/mcp/ui/views/lineage-graph.js`). VS Code's view behaves the same.
+
+### Security
+
+- The Antigravity plugin is made only from CarryContext's own files, pinned to one Node.js and checked against a SHA-256 manifest. Nothing is fetched, no `npm install` runs, and the extension repairs any file that changed.
+- The dashboard has no network access and no remote script, and its app-only tools are limited to what the panel can do.
+
+### Known limits
+
+- The dashboard and the hooks were tested by running their scripts, not inside Antigravity's own window.
+- Whether Antigravity hides app-only tools from its model isn't confirmed.
+- Resume opens Antigravity on the folder; it can't reopen an exact chat.
+- The Antigravity plugin (hooks and dashboard) installs on macOS and Linux only; on Windows the install says so and changes nothing. Antigravity chats are still read into handoffs on Windows.
+
 ## [0.13.0] - 2026-12-12
 
 ### Added
@@ -282,7 +312,8 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 - First release: Compact All, Claude Code hooks (PreCompact, SessionEnd, SessionStart), `/compact-all` command, named handoffs, sidebar panel, status bar menu, Switch To Provider for Claude Code, Codex, Gemini CLI, Copilot and Cursor, optional LLM summarizers (Anthropic, OpenAI, Gemini, Ollama, OpenAI-compatible).
 
-[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/SonawaneMayur/carrycontext/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/SonawaneMayur/carrycontext/compare/v0.10.0...v0.11.0

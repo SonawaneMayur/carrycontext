@@ -19,6 +19,9 @@ const { renderLogs } = require('./core/decisions');
 const { buildPrBody, writeGitNote } = require('./core/prnote');
 const { sanitize } = require('./core/sanitize');
 const { runAudit, renderAuditReport } = require('./security/audit');
+const agPlugin = require('./core/antigravityPlugin');
+const { pendingStops, processStop } = require('./core/antigravityHooks');
+const { loadConfig } = require('./core/config');
 const { setupClient, removeClient, clientStatus, refreshLauncher } = require('./mcp/clients');
 const { HandoffTree } = require('./sidebar');
 const { register: registerResume } = require('./features/resume');
@@ -89,7 +92,7 @@ function activate(context) {
       },
       prNotes: { sections: c.get('prNotes.sections', {}), maxChars: c.get('prNotes.maxChars', 6000), notesRef: c.get('prNotes.notesRef', 'carrycontext') },
       audit: {
-        sources: user('audit.sources', ['claude', 'codex', 'gemini']),
+        sources: user('audit.sources', ['claude', 'codex', 'gemini', 'antigravity']),
         includeStore: user('audit.includeStore', true),
         includeBackups: user('audit.includeBackups', true),
         maxFileMB: user('audit.maxFileMB', 256),
@@ -276,6 +279,12 @@ function activate(context) {
       if (res && 'ignored' in res) output.appendLine(`${new Date().toISOString()} ignored hook payload ${path.basename(file)}: ${res.ignored}`);
       else if (res) output.appendLine(`${new Date().toISOString()} processed hook payload ${path.basename(file)}`);
     }
+    for (const file of pendingStops(dir)) {
+      if (Date.now() - mtime(file) < minAgeMs) continue;
+      const res = await processStop(file, { loadConfig, getApiKey }).catch((e) => output.appendLine(`[error] antigravity inbox: ${e.message}`));
+      if (res && 'ignored' in res) output.appendLine(`${new Date().toISOString()} ignored Antigravity payload ${path.basename(file)}: ${res.ignored}`);
+      else if (res) output.appendLine(`${new Date().toISOString()} processed Antigravity payload ${path.basename(file)}`);
+    }
   }
 
   // Auto-update: save each conversation with unsaved work once it has been idle long enough.
@@ -305,6 +314,23 @@ function activate(context) {
       }
     } catch (e) {
       output.appendLine(`[error] backup: ${e.message}`);
+    }
+  }
+
+  // The plugin's pinned copy and Node path go stale on updates: reinstall it (only when already installed).
+  function refreshAntigravityPlugin() {
+    try {
+      const version = context.extension.packageJSON.version;
+      if (!agPlugin.supported() || !agPlugin.needsRefresh(version)) return;
+      const before = agPlugin.verify();
+      agPlugin.install({ sourceRoot: context.extensionPath, nodePath: process.execPath, version });
+      const altered = [...before.changed, ...before.missing];
+      if (altered.length) {
+        const shown = altered.slice(0, 5).join(', ') + (altered.length > 5 ? ', …' : '');
+        vscode.window.showWarningMessage(`CarryContext: files in the Antigravity plugin were changed outside CarryContext, so they were restored: ${shown}`);
+      }
+    } catch (e) {
+      output.appendLine(`[error] Antigravity plugin: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -659,7 +685,8 @@ function activate(context) {
     'carrycontext.switchProvider': async () => {
       const dir = cwd();
       if (!dir) return;
-      const targets = listProviders().filter((p) => p.target);
+      // Antigravity has no handoff copy of its own (it reads GEMINI.md and AGENTS.md) but can be opened.
+      const targets = listProviders().filter((p) => p.target || p.launch?.app?.(dir));
       const pick = await vscode.window.showQuickPick(
         [
           ...targets.map((p) => ({ label: p.label, description: p.id, id: p.id })),
@@ -739,6 +766,34 @@ function activate(context) {
       vscode.window.showInformationMessage(
         'Claude Code hooks installed in .claude/settings.local.json: the handoff now refreshes on compact and session end, and new sessions load it. /compact-all is available in Claude Code.',
       );
+    },
+
+    'carrycontext.installAntigravityPlugin': async () => {
+      if (!agPlugin.supported()) {
+        vscode.window.showInformationMessage(`CarryContext: ${agPlugin.UNSUPPORTED}`);
+        return;
+      }
+      const answer = await vscode.window.showWarningMessage(
+        'Install the CarryContext plugin for Antigravity? It writes ~/.gemini/config/plugins/carrycontext/, which every Antigravity project shares: hooks that keep handoffs current, and a copy of CarryContext they run with this Node.js runtime. Nothing runs through npm.',
+        { modal: true },
+        'Install',
+      );
+      if (answer !== 'Install') return;
+      try {
+        const res = agPlugin.install({ sourceRoot: context.extensionPath, nodePath: process.execPath, version: context.extension.packageJSON.version });
+        vscode.window.showInformationMessage(`CarryContext: the Antigravity plugin is installed in ${tildify(res.dir)}${res.backup ? ` (the old folder was saved in ${tildify(res.backup)})` : ''}. Restart Antigravity to load it.`);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CarryContext: ${e instanceof Error ? e.message : e}`);
+      }
+    },
+
+    'carrycontext.removeAntigravityPlugin': () => {
+      try {
+        const res = agPlugin.remove();
+        vscode.window.showInformationMessage(`CarryContext: removed the Antigravity plugin (${res.removed} files).${res.left.length ? ` Left in place: ${res.left.join(', ')}.` : ''}`);
+      } catch (e) {
+        vscode.window.showErrorMessage(`CarryContext: ${e instanceof Error ? e.message : e}`);
+      }
     },
 
     'carrycontext.selectSummarizer': async () => {
@@ -840,6 +895,7 @@ function activate(context) {
     } catch (e) {
       output.appendLine(`[error] MCP launcher: ${e.message}`);
     }
+    refreshAntigravityPlugin();
     if (hooksInstalled(dir)) {
       writeHookScript(dir, cliPath, process.execPath);
       updateHookSettings(dir, false); // e.g. adds the "compact" matcher to older installs
@@ -928,6 +984,13 @@ async function launch(cwd, providerId) {
       await vscode.env.clipboard.writeText(prompt);
       vscode.window.showInformationMessage(`Open ${provider.label} and paste. The resume prompt is in your clipboard.`);
     }
+  } else if (provider.launch?.app?.(cwd)) {
+    const { command, args } = /** @type {{command: string, args: string[]}} */ (provider.launch.app(cwd));
+    await vscode.env.clipboard.writeText(prompt);
+    require('child_process').execFile(command, args, (err) => {
+      if (err) vscode.window.showWarningMessage(`Couldn't open ${provider.label} (${err.message}). The resume prompt is in your clipboard: open this folder there and paste it into a new chat.`);
+      else vscode.window.showInformationMessage(`Opening this folder in ${provider.label}. The resume prompt is in your clipboard: paste it into a new chat.`);
+    });
   } else {
     await vscode.env.clipboard.writeText(prompt);
     vscode.window.showInformationMessage(`Handoff written for ${provider.label}. The resume prompt is in your clipboard.`);

@@ -2,7 +2,7 @@
 // @ts-check
 // CarryContext CLI. Claude Code hooks call it, and it also works on its own:
 //   carrycontext compact-all | sync | show | usage | prompt <provider> | decisions | pr-body | audit
-//                | mcp [setup|remove|status] | hook claude --payload FILE
+//                | mcp [setup|remove|status] | hook claude --payload FILE | hook antigravity <event>
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -38,8 +38,99 @@ const getApiKey = async (provider) => {
   return env ? process.env[env] : undefined;
 };
 
+/**
+ * `hook antigravity SessionStart|Stop`: Antigravity's payload on stdin, its reply on stdout. The
+ * project comes from the payload, not the working folder (the plugin's). Always replies, even on
+ * error, so a chat turn is never blocked. The worker run (--payload FILE) logs to hook.log.
+ */
+async function antigravityHook(event, args) {
+  const ag = require('../src/core/antigravityHooks');
+  const loadFor = (dir) => loadConfig(dir);
+  if (event === 'Stop' && args.payload) {
+    const res = await ag.processStop(String(args.payload), { loadConfig: loadFor, getApiKey });
+    if (res && 'ignored' in res) console.log(`${new Date().toISOString()} antigravity: ignored payload: ${res.ignored}`);
+    else if (res) console.log(`${new Date().toISOString()} antigravity: updated ${res.sessionFile || res.file}${res.warning ? ' (' + res.warning + ')' : ''}`);
+    return;
+  }
+  let reply = {};
+  try {
+    const payload = ag.readPayload(0);
+    if (event === 'SessionStart') reply = ag.sessionStart(payload, loadFor);
+    else if (event === 'Stop') ag.spoolStop(payload, __filename);
+  } catch (e) {
+    process.stderr.write(`carrycontext: ${e instanceof Error ? e.message : e}\n`);
+  }
+  process.stdout.write(JSON.stringify(reply) + '\n');
+}
+
+/**
+ * The Node.js runtime given with --node, kept as given (a stable link such as /opt/homebrew/bin/node
+ * survives upgrades; its target doesn't). It must be an absolute path that runs as Node 18 or newer.
+ */
+function checkedNode(given) {
+  if (!path.isAbsolute(given)) throw new Error(`--node needs an absolute path, not "${given}".`);
+  let major = 0;
+  try {
+    const out = require('child_process').execFileSync(given, ['-p', 'process.versions.node'], { encoding: 'utf8', timeout: 5000, env: { PATH: '/usr/bin:/bin' } });
+    major = Number(out.trim().split('.')[0]);
+  } catch {
+    throw new Error(`--node ${given} could not be run as Node.js.`);
+  }
+  if (!(major >= 18)) throw new Error(`--node ${given} is Node ${major || 'unknown'}; CarryContext needs 18 or newer.`);
+  return given;
+}
+
+/** `antigravity install|remove|status`: the Antigravity plugin in ~/.gemini; no project needed. */
+function antigravityPlugin(action, args) {
+  const plugin = require('../src/core/antigravityPlugin');
+  if (action === 'install') {
+    const version = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
+    const nodePath = args.node ? checkedNode(String(args.node)) : fs.realpathSync(process.execPath);
+    const res = plugin.install({ sourceRoot: path.join(__dirname, '..'), nodePath, version });
+    if (res.backup) console.log(`Backed up the existing plugin folder to ${res.backup}`);
+    console.log(`Installed the CarryContext plugin ${res.version} in ${res.dir} (${res.files} files). Restart Antigravity to load it.`);
+  } else if (action === 'remove') {
+    const res = plugin.remove();
+    console.log(`Removed ${res.removed} files from ${plugin.pluginDir()}.${res.left.length ? ` Left in place: ${res.left.join(', ')}` : ''}`);
+  } else if (action === 'status') {
+    const v = plugin.verify();
+    if (!v.installed) return console.log(`Antigravity plugin: not installed (${plugin.pluginDir()})`);
+    console.log(`Antigravity plugin: installed, version ${v.version}`);
+    console.log(`  folder: ${plugin.pluginDir()}`);
+    console.log(`  node: ${v.node}${v.nodeOk ? '' : ' (not found)'}`);
+    if (v.changed.length) console.log(`  changed outside CarryContext: ${v.changed.join(', ')}`);
+    if (v.missing.length) console.log(`  missing: ${v.missing.join(', ')}`);
+    console.log(`  ${v.ok ? 'ok' : 'needs repair: run "carrycontext antigravity install"'}`);
+    if (!v.ok) process.exitCode = 1;
+  } else {
+    console.error('usage: carrycontext antigravity install|remove|status');
+    process.exitCode = 1;
+  }
+}
+
+/**
+ * `mcp --antigravity`: one server for all of Antigravity, with the dashboard. Its own project is the
+ * global store; the projects Antigravity chats ran in (last 90 days) and allowedProjects are named
+ * projects it may read. Settings come from the user config (via the global store's config).
+ */
+async function antigravityMcp() {
+  console.log = console.error; // stdout is the protocol channel
+  const { globalStoreRoot } = require('../src/core/antigravityHooks');
+  const { recentProjects } = require('../src/providers/antigravity');
+  const { ensureDir } = require('../src/core/util');
+  const home = globalStoreRoot();
+  ensureDir(home);
+  if (!loadConfig(home).mcp.enabled) throw new Error('the MCP server is turned off (carrycontext.mcp.enabled is false)');
+  const { serveStdio } = require('../src/mcp/protocol');
+  const { createServer } = require('../src/mcp/server');
+  await serveStdio(createServer({ cwd: home, version, app: true, extraProjects: () => recentProjects(90) }));
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (args._[0] === 'antigravity') return antigravityPlugin(args._[1], args);
+  if (args._[0] === 'mcp' && !args._[1] && args.antigravity) return antigravityMcp();
+  if (args._[0] === 'hook' && args._[1] === 'antigravity') return antigravityHook(args._[2], args);
   const cwd = path.resolve(String(args.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd()));
   const config = loadConfig(cwd);
   const ignored = ignoredProjectSettings(cwd);
@@ -216,12 +307,18 @@ async function main() {
   audit [--all] [--json]
                        look for secrets in assistant logs and CarryContext files (exits 1 if found)
   mcp                  run the MCP server for this project (assistants start it)
+  mcp --antigravity    the Antigravity plugin's server: every Antigravity project, with the dashboard
   mcp setup|remove <assistant>
                        connect or disconnect claude, gemini, vscode or codex
   mcp status           which assistants are connected
   start-story --id ID --title T [--base B] [--branch NAME] [--no-fetch] [--dry-run]
                        start a story on its own branch, in its own folder (git worktree)
-  hook claude          used by Claude Code hooks (reads --payload FILE)`);
+  hook claude          used by Claude Code hooks (reads --payload FILE)
+  hook antigravity SessionStart|Stop
+                       used by the Antigravity plugin's hooks (payload on stdin)
+  antigravity install [--node PATH]|remove|status
+                       install, remove or check the CarryContext plugin for Antigravity
+                       (--node: the Node.js its hooks run, e.g. /opt/homebrew/bin/node)`);
   }
 }
 

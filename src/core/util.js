@@ -143,6 +143,36 @@ function withLock(file, fn, { timeoutMs = 5000, staleMs = 30000 } = {}) {
   }
 }
 
+/**
+ * withLock for async work (a handoff update that may wait on an LLM summary). Same `<file>.lock`
+ * file, so it also excludes withLock holders; the stale limit is longer because the work is.
+ * @template T
+ * @param {string} file
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+async function withLockAsync(file, fn, { timeoutMs = 60000, staleMs = 180000 } = {}) {
+  const lock = `${file}.lock`;
+  ensureDir(path.dirname(file));
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(lock, 'wx'));
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      if (Date.now() - mtime(lock) > staleMs) fs.rmSync(lock, { force: true });
+      else if (Date.now() > deadline) throw new Error(`${path.basename(file)} is locked by another CarryContext process`);
+      else await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
 function truncate(text, max) {
   if (!text || text.length <= max) return text || '';
   return `${text.slice(0, max)}… [truncated ${text.length - max} chars]`;
@@ -226,6 +256,7 @@ module.exports = {
   listFiles,
   walkFiles,
   withLock,
+  withLockAsync,
   truncate,
   upsertManagedBlock,
   shortenPaths,

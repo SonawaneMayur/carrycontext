@@ -2,7 +2,7 @@
   "name": "carrycontext",
   "displayName": "CarryContext: AI Session Handoffs",
   "description": "Never lose AI coding context. Automatic, verified, per-branch handoffs between Claude Code, Codex, Gemini CLI, Copilot and Cursor. Private by design.",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "preview": true,
   "publisher": "sonawanemayur",
   "author": {
@@ -135,6 +135,16 @@
       {
         "command": "carrycontext.installClaudeHooks",
         "title": "Install Claude Code Hooks (auto-handoff on compact / session end)",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.installAntigravityPlugin",
+        "title": "Install Antigravity Plugin",
+        "category": "CarryContext"
+      },
+      {
+        "command": "carrycontext.removeAntigravityPlugin",
+        "title": "Remove Antigravity Plugin",
         "category": "CarryContext"
       },
       {
@@ -473,7 +483,8 @@
           "default": [
             "claude",
             "codex",
-            "gemini"
+            "gemini",
+            "antigravity"
           ],
           "description": "Providers whose session transcripts are read when compacting."
         },
@@ -672,6 +683,86 @@
               "type": "boolean",
               "default": true,
               "description": "Lets a task's session write its result.md into the plan's folder in the store, and set the task to done."
+            },
+            "open_carrycontext": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity only: opens the CarryContext dashboard."
+            },
+            "app_get_dashboard": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: projects, the active handoff and saved handoffs by branch."
+            },
+            "app_read_handoff": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: opens one saved handoff or version."
+            },
+            "app_compact_now": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: Compact Now, which writes the handoff and its copies from recent sessions."
+            },
+            "app_sync_targets": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: copies the handoff to each assistant's file."
+            },
+            "app_resume_prompt": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: the prompt that starts a new chat from the handoff."
+            },
+            "app_search": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: search the project's chats and saved handoffs."
+            },
+            "app_ask": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: answer a question from saved knowledge (local models unless API keys are allowed)."
+            },
+            "app_decisions": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: the decision log with its integrity check."
+            },
+            "app_pr_description": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: a PR description for the current branch."
+            },
+            "app_secret_audit": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: look for secrets in assistant logs and CarryContext files (values masked)."
+            },
+            "app_storage": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: disk use and what the next cleanup would do."
+            },
+            "app_storage_cleanup": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: clean up storage after a listed dry run (never removes a latest handoff)."
+            },
+            "app_lineage": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: the lineage graph, the same page as VS Code's."
+            },
+            "app_lineage_placement": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: where a chat belongs, with its links and suggestions."
+            },
+            "app_lineage_edit": {
+              "type": "boolean",
+              "default": true,
+              "description": "Antigravity dashboard: link, unlink, confirm or dismiss a chat's placement, or add a web chat (writes the lineage graph only)."
             }
           },
           "additionalProperties": {
@@ -686,7 +777,23 @@
             "suggest_placement": true,
             "link_session": true,
             "list_projects": true,
-            "report_task_result": true
+            "report_task_result": true,
+            "open_carrycontext": true,
+            "app_get_dashboard": true,
+            "app_read_handoff": true,
+            "app_compact_now": true,
+            "app_sync_targets": true,
+            "app_resume_prompt": true,
+            "app_search": true,
+            "app_ask": true,
+            "app_decisions": true,
+            "app_pr_description": true,
+            "app_secret_audit": true,
+            "app_storage": true,
+            "app_storage_cleanup": true,
+            "app_lineage": true,
+            "app_lineage_placement": true,
+            "app_lineage_edit": true
           }
         },
         "carrycontext.mcp.maxResultChars": {
@@ -760,7 +867,8 @@
           "default": [
             "claude",
             "codex",
-            "gemini"
+            "gemini",
+            "antigravity"
           ],
           "scope": "machine",
           "markdownDescription": "Whose chat logs **Check for Leaked Secrets…** reads. User setting only: a repo can't hide findings."

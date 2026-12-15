@@ -113,7 +113,32 @@ function writeGemini(cwd, id, turns) {
   return file;
 }
 
-/** provider id -> (cwd, id, turns, opts) => file. The contract test fails for readers missing here. */
-const SESSION_WRITERS = { claude: writeClaude, codex: writeCodex, gemini: writeGemini };
+/** Antigravity: ~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl, plus the hook-written index that maps it to a folder. */
+function writeAntigravity(cwd, id, turns) {
+  const file = path.join(process.env.HOME, '.gemini', 'antigravity', 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const lines = [];
+  for (const t of turns) {
+    const base = { source: t.role === 'user' ? 'USER_EXPLICIT' : 'MODEL', status: 'DONE', step_index: lines.length, created_at: (t.ts ? new Date(t.ts) : new Date(nextTs())).toISOString().replace(/\.\d+Z$/, 'Z') };
+    lines.push({ ...base, type: t.role === 'user' ? 'USER_INPUT' : 'PLANNER_RESPONSE', content: t.text });
+    for (const f of t.edits || []) lines.push({ ...base, type: 'GENERIC', step_index: lines.length, tool_calls: [{ name: 'write_file', args: { Path: f, Content: 'x' } }] });
+    for (const c of t.commands || []) lines.push({ ...base, type: 'GENERIC', status: c.exit ? 'ERROR' : 'DONE', step_index: lines.length, tool_calls: [{ name: 'run_command', args: { CommandLine: c.cmd } }] });
+  }
+  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const index = path.join(process.env.HOME, '.carrycontext', 'antigravity-sessions.json');
+  fs.mkdirSync(path.dirname(index), { recursive: true });
+  let map = {};
+  try {
+    map = JSON.parse(fs.readFileSync(index, 'utf8'));
+  } catch {
+    // first write
+  }
+  map[id] = { cwd, isGlobal: false, transcriptPath: file, updatedAt: Date.now() };
+  fs.writeFileSync(index, JSON.stringify(map));
+  return file;
+}
 
-module.exports = { standardConversation, writeClaude, writeCodex, writeGemini, SESSION_WRITERS };
+/** provider id -> (cwd, id, turns, opts) => file. The contract test fails for readers missing here. */
+const SESSION_WRITERS = { claude: writeClaude, codex: writeCodex, gemini: writeGemini, antigravity: writeAntigravity };
+
+module.exports = { standardConversation, writeClaude, writeCodex, writeGemini, writeAntigravity, SESSION_WRITERS };

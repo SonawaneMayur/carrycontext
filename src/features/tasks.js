@@ -21,7 +21,7 @@ const { normalizeTiers } = require('../core/advisor');
 const { proposePlan, preparePlan, reviewText, editableJson, extractJson, planProblems, PlanError } = require('../core/tasks/plan');
 const { TaskError, listPlans, loadPlan, findTask, writePlan, acceptTask, recentSession, tasksRoot } = require('../core/tasks/store');
 const { adoptResults } = require('../core/tasks/results');
-const { writeReport, summaryLine, checkCommands, activePlans, OK, NONE } = require('../core/tasks/collect');
+const { writeReport, summaryLine, checkPlan, activePlans, OK, NONE } = require('../core/tasks/collect');
 const { moveStray, removeTaskFolder, taskFolder } = require('../core/tasks/strays');
 const { taskStory, startTask, takeStartCommand, claudeFlags } = require('../core/tasks/start');
 
@@ -161,23 +161,30 @@ function register(context, deps) {
     return pick?.ref;
   }
 
-  /** Terminals for the validation commands, one per task folder. Only ever from a click. */
-  function runChecks(planId) {
+  /** Terminals for the validation commands, one per task folder. Only ever from a click, and only after a modal confirmation showing exactly what will run. */
+  async function runChecks(planId) {
     const c = lastCollect && (!planId || lastCollect.entry.plan.id === planId) ? lastCollect : null;
     if (!c) return vscode.window.showWarningMessage('CarryContext: collect the plan\'s results first.');
     const configured = taskSettings(deps.config()).checkCommands;
-    const ran = [];
+    const plan = [];
     for (const t of c.tasks.filter((x) => x.mark !== NONE)) {
       const folder = taskFolder(c.dir, t.task);
-      const commands = folder ? checkCommands(folder, configured) : [];
-      if (!folder || !commands.length) continue;
-      const terminal = vscode.window.createTerminal({ name: `CarryContext checks: ${t.task.id}`, cwd: folder });
+      const entries = folder ? checkPlan(folder, configured) : [];
+      if (folder && entries.length) plan.push({ id: t.task.id, folder, entries });
+    }
+    if (!plan.length) return vscode.window.showInformationMessage('CarryContext: no task folder with checks to run (folders removed after merging, or no check, test or test:coverage script).');
+    // Task folders are worktrees an AI agent wrote to, so a script may have been changed: show each body in full, never shortened.
+    const detail = plan.map((p) => [`${p.id} \u2014 ${p.folder}`, ...p.entries.map((e) => (e.script === undefined ? `  ${e.command}   (from your carrycontext.tasks.checkCommands setting)` : `  ${e.command}   \u2192 ${e.script}`))].join('\n')).join('\n\n');
+    const answer = await vscode.window.showWarningMessage('CarryContext: Run these commands? They come from each task folder\'s package.json, which an AI agent may have changed.', { modal: true, detail }, 'Run');
+    if (answer !== 'Run') return undefined;
+    const ran = [];
+    for (const p of plan) {
+      const terminal = vscode.window.createTerminal({ name: `CarryContext checks: ${p.id}`, cwd: p.folder });
       terminal.show(true);
       // One line each, run in order: `&&` isn't understood by every shell (Windows PowerShell 5).
-      for (const command of commands) terminal.sendText(command);
-      ran.push(t.task.id);
+      for (const { command } of p.entries) terminal.sendText(command);
+      ran.push(p.id);
     }
-    if (!ran.length) return vscode.window.showInformationMessage('CarryContext: no task folder with checks to run (folders removed after merging, or no check, test or test:coverage script).');
     return vscode.window.showInformationMessage(`CarryContext: running checks for ${ran.join(', ')} in their folders' terminals.`);
   }
 

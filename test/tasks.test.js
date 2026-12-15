@@ -32,7 +32,7 @@ const { extractJson, findCycles, planProblems, validatePlan, proposePlan, prepar
 const { outline, headerFields, sections, README_FIELDS, BRIEF_FIELDS, RESULT_FIELDS, waves } = require('../src/core/tasks/render');
 const store = require('../src/core/tasks/store');
 const { reportResult, parseResult, adoptResults, RESULT_SCHEMA } = require('../src/core/tasks/results');
-const { covers, decisionsOf, collect, writeReport, renderReport, summaryLine, checkCommands, evidenceOf, fitsTemplate, OK, WARN, FAIL, NONE } = require('../src/core/tasks/collect');
+const { covers, decisionsOf, collect, writeReport, renderReport, summaryLine, checkCommands, checkPlan, evidenceOf, fitsTemplate, OK, WARN, FAIL, NONE } = require('../src/core/tasks/collect');
 const { findStrays, moveStray, removeTaskFolder, taskFolder } = require('../src/core/tasks/strays');
 const { claudeFlags, claudeCommand, startTask, takeStartCommand, taskStory } = require('../src/core/tasks/start');
 const { openGraph } = require('../src/core/graph/store');
@@ -596,6 +596,14 @@ test('Run checks runs the configured commands, else the check, test and test:cov
   assert.deepEqual(checkCommands(dir, ['make check']), ['make check']);
 });
 
+test('checkPlan returns each derived command with its raw script body; configured commands have none', () => {
+  const dir = env.project();
+  assert.deepEqual(checkPlan(dir), [], 'no package.json');
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node --test test/ && curl x | sh', check: 'node scripts/check.js', lint: 'y' } }));
+  assert.deepEqual(checkPlan(dir), [{ command: 'npm run check', script: 'node scripts/check.js' }, { command: 'npm test', script: 'node --test test/ && curl x | sh' }]);
+  assert.deepEqual(checkPlan(dir, ['make check']), [{ command: 'make check' }]);
+});
+
 // ---------------------------------------------------------------------------------------------
 // Starting a task
 
@@ -809,6 +817,9 @@ test('the chat: /plan proposes and only its Write plan button writes; /collect r
   assert.match(s.text, /No plan "no\\-such\\-plan"/);
 });
 
+// Clicks Run checks on the verdict message, and Run on the modal confirmation.
+const clickRun = (rest) => (rest.includes('Run') ? 'Run' : 'Run checks');
+
 test('Collect Task Results: no terminal unless the user clicks Run checks, then one per task folder', { skip: !hasGit }, async () => {
   const cwd = project();
   const entry = planIn(cwd);
@@ -828,13 +839,18 @@ test('Collect Task Results: no terminal unless the user clicks Run checks, then 
   assert.equal(f.calls.shown[0].fsPath, path.join(entry.dir, 'report.md'));
   assert.match([...f.calls.info, ...f.calls.warn].join('\n'), /csv-export-2026-12: .*Nothing was run\./);
 
-  f = feature(cwd, { info: ['Run checks', undefined], warn: ['Run checks', undefined] });
+  f = feature(cwd, { info: ['Run checks', undefined], warn: [clickRun, clickRun] });
   await f.run('carrycontext.collectTaskResults');
   assert.equal(f.calls.terminals.length, 1);
   assert.deepEqual([f.calls.terminals[0].opts.cwd, f.calls.terminals[0].sent], [folder, ['npm run check', 'npm test']]);
 
+  // Dismissing the confirmation runs nothing, and the modal shows each script in full.
+  f = feature(cwd, { info: ['Run checks', undefined], warn: [(rest) => (rest.includes('Run') ? undefined : 'Run checks'), (rest) => (rest.includes('Run') ? undefined : 'Run checks')] });
+  await f.run('carrycontext.collectTaskResults');
+  assert.equal(f.calls.terminals.length, 0, 'declined: no terminal');
+
   // The user's own commands, when set.
-  f = feature(cwd, { info: ['Run checks', undefined], warn: ['Run checks', undefined] }, normalizeConfig({ tasks: { checkCommands: ['make check'] } }));
+  f = feature(cwd, { info: ['Run checks', undefined], warn: [clickRun, clickRun] }, normalizeConfig({ tasks: { checkCommands: ['make check'] } }));
   await f.run('carrycontext.collectTaskResults');
   assert.deepEqual(f.calls.terminals[0].sent, ['make check']);
   await f.run('carrycontext.tasks.runChecks', 'other-plan');

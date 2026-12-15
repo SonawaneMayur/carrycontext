@@ -161,10 +161,14 @@ check('a handoff shows Resume and Copy tag lenses on its Tag line, and no Show l
   assert.ok(titles.includes('4:▶ Resume in Claude Code'), titles.join(' | '));
   const registered = (await vscode.commands.getCommands(true)).includes('carrycontext.showLineage');
   assert.equal(titles.includes('3:Show lineage'), registered);
-  // The same file without the marker is not a handoff.
-  fs.writeFileSync(file, '# notes\n\n- **Tag:** cc-mzatpq\n');
-  await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual(await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri), []);
+  // A file without the marker is not a handoff. A separate file, written before it is opened: rewriting
+  // the open one raced VS Code's reload from disk (over 300 ms on a busy CI runner).
+  const plain = path.join(project, 'lens-plain.md');
+  fs.writeFileSync(plain, '# notes\n\n- **Tag:** cc-mzatpq\n');
+  const plainUri = vscode.Uri.file(plain);
+  await vscode.window.showTextDocument(plainUri);
+  const none = (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', plainUri)) || [];
+  assert.deepEqual(none.map((l) => l.command?.title), []);
 });
 
 check('Copy Tag and Copy Session ID put the values on the clipboard', async () => {
@@ -223,18 +227,21 @@ check('Collect Task Results writes report.md and starts no terminal; nothing run
 });
 
 async function run() {
-  let failed = 0;
+  /** @type {string[]} */
+  const failures = [];
   for (const { name, fn } of checks) {
     try {
       await fn();
       console.log(`✔ ${name}`);
     } catch (e) {
-      failed++;
+      const why = (e && e.message) || String(e);
+      failures.push(`✖ ${name}: ${why.split('\n')[0].slice(0, 300)}`);
       console.error(`✖ ${name}\n  ${(e.stack || String(e)).replace(/\n/g, '\n  ')}`);
     }
   }
-  console.log(`${checks.length - failed} passed, ${failed} failed`);
-  if (failed) throw new Error(`${failed} of ${checks.length} VS Code checks failed`);
+  console.log(`${checks.length - failures.length} passed, ${failures.length} failed`);
+  // Repeated at the end, so the failing checks are found at the bottom of a long CI log.
+  if (failures.length) throw new Error(`${failures.length} of ${checks.length} VS Code checks failed:\n${failures.join('\n')}`);
 }
 
 module.exports = { run };

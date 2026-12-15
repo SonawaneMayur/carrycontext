@@ -64,7 +64,7 @@ const { DEFAULT_TIERS, normalizeTiers } = require('./advisor');
 /** @type {Config} */
 const DEFAULTS = {
   summarizer: { provider: 'none', model: '', baseUrl: '' },
-  sources: ['claude', 'codex', 'gemini'],
+  sources: ['claude', 'codex', 'gemini', 'antigravity'],
   targets: ['claude', 'codex', 'gemini'],
   lookbackHours: 24,
   handoffLimit: 10,
@@ -79,7 +79,7 @@ const DEFAULTS = {
   decisions: { log: true },
   mcp: { enabled: true, tools: {}, maxResultChars: 20000, allowedProjects: [] },
   prNotes: { sections: { goal: true, decisions: true, verification: true, nextSteps: true }, maxChars: 6000, notesRef: 'carrycontext' },
-  audit: { sources: ['claude', 'codex', 'gemini'], includeStore: true, includeBackups: true, maxFileMB: 256 },
+  audit: { sources: ['claude', 'codex', 'gemini', 'antigravity'], includeStore: true, includeBackups: true, maxFileMB: 256 },
   chat: { model: 'auto' },
   advisor: { tiers: DEFAULT_TIERS },
   tasks: { passModel: false, checkCommands: [] },
