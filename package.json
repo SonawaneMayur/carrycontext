@@ -284,6 +284,12 @@
         "category": "CarryContext"
       },
       {
+        "command": "carrycontext.reportIssue",
+        "title": "Report an Issue or Suggest an Idea…",
+        "category": "CarryContext",
+        "icon": "$(feedback)"
+      },
+      {
         "command": "carrycontext.resumeSession",
         "title": "Resume Session…",
         "category": "CarryContext",
@@ -994,6 +1000,11 @@
           "command": "carrycontext.placeChat",
           "when": "view == carrycontext.handoffs",
           "group": "lineage@3"
+        },
+        {
+          "command": "carrycontext.reportIssue",
+          "when": "view == carrycontext.handoffs",
+          "group": "help@1"
         }
       ],
       "view/item/context": [
