@@ -11,6 +11,9 @@ const { hooksInstalled } = require('../core/claudeHooks');
 const { clientStatus } = require('../mcp/clients');
 const agPlugin = require('../core/antigravityPlugin');
 
+/** The issue text, shown as a document you can read but not edit, so closing it never asks to save. */
+const SCHEME = 'carrycontext-issue';
+
 /** Run a status check that may fail (a missing file, an unreadable setting) without stopping the report. */
 const tryOr = (fn, fallback) => {
   try {
@@ -25,6 +28,13 @@ const tryOr = (fn, fallback) => {
  * @param {{cwd: () => string | undefined, config: () => any}} deps
  */
 function register(context, { cwd, config }) {
+  let previewText = '';
+  const previewChanged = new vscode.EventEmitter();
+  context.subscriptions.push(
+    previewChanged,
+    vscode.workspace.registerTextDocumentContentProvider(SCHEME, { onDidChange: previewChanged.event, provideTextDocumentContent: () => previewText }),
+  );
+
   const collect = () => {
     const dir = cwd();
     const c = config();
@@ -67,14 +77,16 @@ function register(context, { cwd, config }) {
         {
           modal: true,
           detail:
-            'It includes your CarryContext, editor and OS versions, your sources and summarizer, which integrations are installed, and the latest lines of .carrycontext/hook.log. Secrets, your home folder, the project path and your user name are removed.\n\nNothing is sent until you submit the issue on GitHub, where you can edit or delete any of it first.',
+            'It includes your CarryContext, editor and OS versions, your sources and summarizer, which integrations are installed, how many handoff updates .carrycontext/hook.log recorded, and any errors in it. Secrets, file names, your home folder, the project path and your user name are removed.\n\nNothing is sent until you submit the issue on GitHub, where you can edit or delete any of it first.',
         },
         'Open GitHub',
         'Show Details',
       );
       if (answer === 'Show Details') {
-        const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: `**Versions:** ${report.versions}\n\n\`\`\`text\n${report.details}\n\`\`\`\n` });
-        await vscode.window.showTextDocument(doc, { preview: true });
+        previewText = `**Versions:** ${report.versions}\n\n\`\`\`text\n${report.details}\n\`\`\`\n`;
+        const uri = vscode.Uri.from({ scheme: SCHEME, path: '/Issue details.md' });
+        previewChanged.fire(uri); // an already open preview shows the new text
+        await vscode.window.showTextDocument(uri, { preview: true });
         const next = await vscode.window.showInformationMessage('CarryContext: these details will be filled in on GitHub.', 'Open GitHub');
         if (next !== 'Open GitHub') return;
       } else if (answer !== 'Open GitHub') return;

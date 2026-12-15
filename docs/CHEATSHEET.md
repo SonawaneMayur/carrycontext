@@ -38,7 +38,7 @@ CarryContext carries what an AI coding session knew into the next one, in any as
 | **Backups** | Daily copies of handoffs, the lineage graph, decision logs and usage, as one compressed file, readable only by you | **Back Up Now** · **Restore From Backup…** | |
 | **Storage** | Older versions are compressed, then deleted; finished branches are archived; a size limit keeps the store small. Each session's latest handoff is never removed | **Show Storage Use** · **Clean Up Now** | |
 | **Summarizer** | Who writes the handoff: built-in (free, offline), Apple on-device, Ollama, or an API | **Select Summarizer LLM…** · **Set API Key…** | `doctor` |
-| **Feedback** | A GitHub issue form filled in with your versions, setup and the end of `hook.log` (secrets and paths removed), opened in your browser to edit and submit | **Report an Issue or Suggest an Idea…** | |
+| **Feedback** | A GitHub issue form filled in with your versions, setup and any errors in `hook.log` (secrets, paths and file names removed), opened in your browser to edit and submit | **Report an Issue or Suggest an Idea…** | |
 
 **The panel** (CarryContext in the Activity Bar) lists handoffs by branch and session. Its title bar has **Show Current Branch Only** / **Show All Branches** and **Refresh**. A session's row has **Create Handoff From This Session**, **Use as Latest Handoff** and **Copy Handoff Text**. The ▶ on a row resumes that chat. **Show Actions…** opens the full menu.
 

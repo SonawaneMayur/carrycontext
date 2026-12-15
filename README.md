@@ -51,7 +51,7 @@ To package it: `npx @vscode/vsce package`, then install the `.vsix` file.
 | **Find Handoff…** | Search saved handoffs by title, branch, description or any text inside them (also the 🔍 at the top of the panel) |
 | **Copy Resume Prompt** | Copies a prompt that tells any assistant to read the handoff and continue |
 | **Getting Started** | A step-by-step walkthrough of every feature, with a button to try each (also under Help → Welcome) |
-| **Report an Issue or Suggest an Idea…** | Opens GitHub's issue form in your browser, filled in with your versions, setup and the end of `hook.log`, with secrets and paths removed. Nothing is sent until you submit it |
+| **Report an Issue or Suggest an Idea…** | Opens GitHub's issue form in your browser, filled in with your versions, setup and any errors in `hook.log`, with secrets, paths and file names removed. Nothing is sent until you submit it |
 | **Show Decision Log** | Every decision recorded on this project, by branch, and whether the log is unchanged since written (see [Decision log](#decision-log)) |
 | **PR Description From Handoff…** | The goal, decisions and checks behind this branch, to paste into a pull request or save as a git note (see [PR descriptions](#pr-descriptions-from-the-handoff)) |
 | **Check for Leaked Secrets…** | Look for keys, tokens and passwords in assistant chat logs and CarryContext files; read-only (see [Secret audit](#secret-audit)) |
