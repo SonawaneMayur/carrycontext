@@ -34,19 +34,24 @@ const KINDS = {
  */
 function logTail(file, lines = LOG_LINES) {
   let text = '';
+  // Open once and size the open file (fstat), so the file measured is the file read: checking the
+  // path first and opening it after would leave a window to swap it for another file.
+  let fd;
   try {
-    const size = fs.statSync(file).size;
-    const fd = fs.openSync(file, 'r');
-    try {
-      const len = Math.min(size, LOG_READ_BYTES);
-      const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, size - len);
-      text = buf.toString('utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
+    fd = fs.openSync(file, 'r');
   } catch {
     return [];
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, LOG_READ_BYTES);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    text = buf.toString('utf8');
+  } catch {
+    return [];
+  } finally {
+    fs.closeSync(fd);
   }
   const all = text.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (all.length && text.length >= LOG_READ_BYTES) all.shift(); // the first line was probably cut in half
