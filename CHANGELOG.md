@@ -4,6 +4,10 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- **A handoff written by `/compact-all` was undone by the next session start.** `/compact-all` writes `.carrycontext/handoff.md` and syncs it, but not the branch's own copy in `.carrycontext/branches/<branch>/`. The next `SessionStart` hook (in Claude Code after `/clear` or `/compact`, or in a VS Code Agents-window session, which also runs these hooks) put the branch's older copy back. Now a `handoff.md` that is newer than its branch's copy is saved as that copy (cleaned like every other write) before anything else, by every branch switch and session start, and by **sync**, the dashboard's **Sync Targets** and the hooks' fallback sync. The same fix keeps a version you chose to make the latest handoff in the sidebar. A branch copy that is newer than `handoff.md` still replaces it.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added

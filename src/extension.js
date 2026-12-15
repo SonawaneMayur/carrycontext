@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const { saveConfig, normalizeConfig } = require('./core/config');
-const { paths, loadState, gatherSessions, unsavedSessions, recentQuestions, moveQuestion, updateHandoff, activateBranch, syncTargets, resumePrompt, adoptLocalStore, storyPlan, startStory } = require('./core/handoff');
+const { paths, loadState, gatherSessions, unsavedSessions, recentQuestions, moveQuestion, updateHandoff, activateBranch, saveActiveHandoff, syncTargets, resumePrompt, adoptLocalStore, storyPlan, startStory } = require('./core/handoff');
 const { backup, listBackups, restore, today } = require('./core/backup');
 const { catalog, search } = require('./core/catalog');
 const { readHandoffText, logicalName, isPacked } = require('./core/pack');
@@ -555,6 +555,7 @@ function activate(context) {
       const text = readHandoffText(file); // a compressed or archived version too
       if (text === null) return vscode.window.showWarningMessage('CarryContext: that handoff could not be read.');
       fs.writeFileSync(paths(dir).handoff, text);
+      saveActiveHandoff(dir, config()); // else the next session start would put the branch's older copy back
       syncTargets(dir, config());
       refreshStatus();
       vscode.window.showInformationMessage(`CarryContext: "${path.basename(logicalName(file), '.md')}" is now the latest handoff for every provider.`);

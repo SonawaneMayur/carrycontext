@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { loadConfig, ignoredProjectSettings, userConfigPath } = require('../src/core/config');
-const { paths, gatherSessions, updateHandoff, activateBranch, syncTargets, resumePrompt, adoptLocalStore, storyPlan, startStory } = require('../src/core/handoff');
+const { paths, gatherSessions, updateHandoff, activateBranch, saveActiveHandoff, syncTargets, resumePrompt, adoptLocalStore, storyPlan, startStory } = require('../src/core/handoff');
 const { processPayload } = require('../src/core/claudeHooks');
 const { readText } = require('../src/core/util');
 const { getLlm, listLlms } = require('../src/llm');
@@ -173,6 +173,7 @@ async function main() {
       break;
     }
     case 'sync':
+      saveActiveHandoff(cwd, config); // a handoff written straight to .carrycontext/handoff.md becomes the branch's copy
       console.log(syncTargets(cwd, config).map((f) => path.relative(cwd, f)).join('\n') || 'No handoff to sync.');
       break;
     case 'show':
