@@ -1,0 +1,18 @@
+{
+  "about": "The compaction summary names the old goal; after it, the user moves on to a new piece of work",
+  "cwd": "/work/carrycontext",
+  "messages": [
+    { "role": "system", "provider": "claude", "ts": "2026-12-10T09:00:00Z", "text": "[Earlier compaction summary]\nThis session is being continued from a previous conversation.\n\nSummary:\n1. Primary Request and Intent:\n   Add an Antigravity adapter that reads sessions from ~/.gemini/antigravity/brain.\n\n2. Current Work:\n   Parsing the brain folder's conversation files in src/providers/antigravity.js.\n\n3. Pending Tasks:\n   - Map Antigravity tool calls to normalized messages\n\n4. Optional Next Step:\n   Finish the tool-call mapping in src/providers/antigravity.js." },
+    { "role": "user", "text": "ok" },
+    { "role": "assistant", "text": "The tool-call mapping is done and the Antigravity adapter is merged in PR #8.", "tools": [{ "name": "Edit", "input": { "file_path": "/work/carrycontext/src/providers/antigravity.js" } }] },
+    { "role": "user", "text": "Now plan Windows support for 0.15.0: path handling first, then the Electron spawn issue." },
+    { "role": "assistant", "text": "I wrote the plan in docs/windows_plan.md and switched the path joins in src/core/paths.js to path.join.", "tools": [{ "name": "Write", "input": { "file_path": "/work/carrycontext/docs/windows_plan.md" } }, { "name": "Edit", "input": { "file_path": "/work/carrycontext/src/core/paths.js" } }] },
+    { "role": "user", "text": "sure" },
+    { "role": "assistant", "text": "Path handling is done. Still to do: reproduce the Electron spawn failure on a Windows CI runner and fix it." }
+  ],
+  "expect": {
+    "goal": { "any": ["windows"], "none": ["brain"] },
+    "next steps": { "any": ["electron", "spawn"], "none": ["tool-call mapping"] },
+    "files": { "all": ["docs/windows_plan.md", "src/core/paths.js"] }
+  }
+}
