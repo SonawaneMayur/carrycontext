@@ -37,7 +37,7 @@ Seen on this machine:
 
 ### 1. Reader: the `copilot` provider reads sessions too
 
-`copilot` is a target-only provider today, defined inline in [src/providers/index.js](../src/providers/index.js). It moves to `src/providers/copilot.js` and gains a reader, keeping its id and its handoff target (`.github/copilot-instructions.md`):
+`copilot` is a target-only provider today, defined inline in [src/providers/index.js](../../../src/providers/index.js). It moves to `src/providers/copilot.js` and gains a reader, keeping its id and its handoff target (`.github/copilot-instructions.md`):
 
 - `listSessions(cwd)`: the folders in `session-state/` whose `workspace.yaml` `git_root` (or `cwd`) is this project, or a worktree of it, newest first. A folder with no `events.jsonl` is skipped. Only a plain UUID is accepted as a folder name, as `SAFE_ID` does for Antigravity.
 - `readSession(ref)`: `user.message.content` becomes a user message. `assistant.message.content` becomes an assistant message. `tool.execution_start` / `_complete`, matched by `toolCallId`, become `ToolCall`s with `ok` set from `success`. `system.message`, `instruction.update`, `hook.*` and reasoning are dropped. Each message gets the branch from the latest `session.start` / `session.resume` context.
@@ -60,7 +60,7 @@ The project comes from `workspace.yaml`, which is written when the session start
 - **Same branch, shared files, same task:** these come for free once the reader exists. The graph's existing rules apply to any provider.
 - **Forks and nesting:** in the window, "New Chat" appeared nested under "agents running status". Neither `workspace.yaml` nor `events.jsonl` records that link (`fork_count` was 0 for both). Where VS Code keeps it is [open question 1](#open-questions). Until it's found, such pairs show up as **Related** (same branch, close in time), and `link_session` can make the link explicit.
 - **Side chats:** shown as children of the session they were opened from, marked automatic and unlinkable, the way Antigravity's `rootConversationId` forks are. If the parent can't be identified, the side chat is hidden from Compact All, which takes only the newest real session.
-- **Colour:** a new `.p-copilot` entry in [src/mcp/ui/views/lineage-graph.js](../src/mcp/ui/views/lineage-graph.js), next to Antigravity's yellow, plus its equivalent in the sidebar graph.
+- **Colour:** a new `.p-copilot` entry in [src/mcp/ui/views/lineage-graph.js](../../../src/mcp/ui/views/lineage-graph.js), next to Antigravity's yellow, plus its equivalent in the sidebar graph.
 
 ### 4. Hooks: keeping the handoff current
 
@@ -90,7 +90,7 @@ Hook rules carried over from Antigravity:
 **What happens today.** Copilot reads `.claude/settings.local.json`, so CarryContext's Claude hooks probably already run in Agents-window sessions in projects where Claude hooks are installed. This is unconfirmed ([open question 2](#open-questions)). Checking `claude-hook.sh` against Copilot's input:
 
 - `SessionStart` prints the handoff as plain text. Copilot uses only `additionalContext`, so it is likely ignored. The handoff still reaches the agent through `AGENTS.md`.
-- `SessionEnd` / `PreCompact` save the payload and call `hook claude`. Copilot's payload has no `transcript_path`, so [`processPayload`](../src/core/claudeHooks.js) returns without doing anything. That's harmless but wasteful.
+- `SessionEnd` / `PreCompact` save the payload and call `hook claude`. Copilot's payload has no `transcript_path`, so [`processPayload`](../../../src/core/claudeHooks.js) returns without doing anything. That's harmless but wasteful.
 
 Once the Copilot hooks exist, `claude-hook.sh` should check the payload's shape (snake_case `hook_event_name` / `transcript_path` = Claude) and exit early on anything else. That way a session is never handled twice and never handled as the wrong provider.
 

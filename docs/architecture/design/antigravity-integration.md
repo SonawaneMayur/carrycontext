@@ -6,7 +6,7 @@
 > - **No `ConversationService` lookup.** That private API needs a CSRF token and can change without notice. Forked chats are linked through the `rootConversationId` that Antigravity's hooks send.
 > - **No separate `adapters/` registry.** Antigravity is a provider in `src/providers/`, next to Claude, Codex and Gemini.
 >
-> For what was actually built, see the 0.14.0 entry in [CHANGELOG.md](../CHANGELOG.md) and the Antigravity section of the [README](../README.md).
+> For what was actually built, see the 0.14.0 entry in [CHANGELOG.md](../../../CHANGELOG.md) and the Antigravity section of the [README](../../../README.md).
 
 ## Goal
 Build a global, uninterruptable, **IDE-agnostic** CarryContext system anchored at `~/.gemini/config/plugins/carrycontext/` so that **Antigravity App (`v2.40.0`)**, **VS Code** (`sonawanemayur.carrycontext-0.13.0`), and **any future IDE or coding agent** (e.g., Cursor, Zed, JetBrains/ACP, Windsurf) share the exact same `.carrycontext/` data store, lifecycle behavior, MCP toolset, and UI/UX—covering both repository workspaces and top-level (no-workspace) sessions.
@@ -89,7 +89,7 @@ Create the plugin directory with:
 
 ### Phase 2: Shared Adapter Registry & Antigravity Adapter (`adapters/registry.js` + `adapters/antigravity.js`)
 
-Build a pure-Node (`>=22`, zero IDE imports) adapter registry modeled on CarryContext's `ProviderAdapter` contract ([types.js](../src/providers/types.js)), so Antigravity and every future IDE plug in uniformly:
+Build a pure-Node (`>=22`, zero IDE imports) adapter registry modeled on CarryContext's `ProviderAdapter` contract ([types.js](../../../src/providers/types.js)), so Antigravity and every future IDE plug in uniformly:
 * **Adapter Registry (`adapters/registry.js`):** Auto-registers built-in CarryContext providers (`claude`, `codex`, `gemini`, `copilot`, `cursor`) alongside custom adapters (`antigravity`, and future adapters like `zed`, `jetbrains`, `windsurf`) via `registerAdapter()`.
 * **Antigravity Adapter (`adapters/antigravity.js`):**
   * **Transcript parser:** Reads `~/.gemini/antigravity/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (`USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC` steps, `tool_calls`, `created_at`, `model`, `input_tokens`, `output_tokens`, `cache_read_tokens`).
@@ -114,7 +114,7 @@ Build a pure-Node (`>=22`, zero IDE imports) adapter registry modeled on CarryCo
 
 ### Phase 4: Unified MCP + MCP App Server (`mcp_config.json` + `mcp-server.js` + `ui/app.html`)
 
-Extend/wrap CarryContext's stdio MCP server ([server.js](../src/mcp/server.js)) to support both **model tools** and **Antigravity MCP Apps (`ui://carrycontext/app.html`)**:
+Extend/wrap CarryContext's stdio MCP server ([server.js](../../../src/mcp/server.js)) to support both **model tools** and **Antigravity MCP Apps (`ui://carrycontext/app.html`)**:
 * **Top-level Entrypoints (`com.google.antigravity/ui`):**
   * `type: "global"`, `title: "CarryContext"` → Adds **CarryContext** directly to Antigravity's **left-hand top-level sidebar** (full-page view).
   * `type: "aux_pane"`, `title: "CarryContext"`, `hideFloatingComposer: true` → Adds **CarryContext** to the **right-hand side pane** (`+` menu & tab), mirroring VS Code's Activity Bar / side panel.
