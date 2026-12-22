@@ -1,0 +1,18 @@
+{
+  "about": "The chat opens with a greeting, so the first message says nothing about the goal",
+  "cwd": "/work/carrycontext",
+  "messages": [
+    { "role": "user", "text": "hi" },
+    { "role": "assistant", "text": "Hi! What would you like to work on?" },
+    { "role": "user", "text": "Add a --dry-run flag to the cleanup command so it prints what it would delete without deleting it." },
+    { "role": "assistant", "text": "Added --dry-run to the cleanup command in src/core/storage.js. It prints each file and the space it would free, and deletes nothing.", "tools": [{ "name": "Edit", "input": { "file_path": "/work/carrycontext/src/core/storage.js" } }] },
+    { "role": "user", "text": "thanks" },
+    { "role": "assistant", "text": "You're welcome. The flag still needs a test in test/storage.test.js." }
+  ],
+  "expect": {
+    "description": { "any": ["dry-run", "cleanup"] },
+    "goal": { "any": ["dry-run"] },
+    "next steps": { "any": ["test"] },
+    "files": { "all": ["src/core/storage.js"] }
+  }
+}

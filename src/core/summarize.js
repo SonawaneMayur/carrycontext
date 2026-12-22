@@ -127,9 +127,12 @@ function heuristicSections(messages, prev, cwd) {
     ? `Last assistant update (${lastAssistant.provider}${lastAssistant.ts ? ', ' + lastAssistant.ts : ''}):\n\n${quote(truncate(lastAssistant.text.trim(), compaction ? 1500 : 2500))}`
     : '';
 
+  const recentUsers = recent.filter((m) => m.role === 'user' && m.text.trim());
+  const stated = lastAssistant ? statedNextStep(lastAssistant.text) : '';
+
   return {
     'Short description': shortText(latestRequest(users), 8),
-    Goal: summary.Goal || prev.Goal || truncate(users[0]?.text.trim() || '_Unknown_', 1500),
+    Goal: sessionGoal(recentUsers, summary, prev) || truncate((users.find((m) => isSubstantive(m.text) && !RESUME_PROMPT.test(m.text)) || users[0])?.text.trim() || '_Unknown_', 1500),
     // Newest first, so the panel's "stopped at" shows the latest work.
     'Current state': [lastUpdate, atCompaction].filter(Boolean).join('\n\n') || prev['Current state'] || '_No assistant output yet._',
     'Recent requests': bullets(users.slice(-6), (m) => truncate(m.text.trim().replace(/\s+/g, ' '), 400)),
@@ -147,9 +150,11 @@ function heuristicSections(messages, prev, cwd) {
       : summary['Open tasks'] || prev['Open tasks'] || '',
     'Next steps':
       (inProgress && `- Finish: ${inProgress.content}`) ||
+      stated ||
       (summary['Next steps'] &&
         `${summary['Next steps']}${newerRequests ? '\n\n_From the last compaction. The recent requests above are newer and may replace it._' : ''}`) ||
-      prev['Next steps'] ||
+      (prev['Next steps'] &&
+        `${prev['Next steps']}${recentUsers.some((m) => isTask(m.text)) ? '\n\n_From the previous handoff. The recent requests above may have done it already._' : ''}`) ||
       '- Continue from the most recent request above.',
     Gotchas: summary.Gotchas || prev.Gotchas || '',
   };
@@ -305,6 +310,91 @@ function isSubstantive(text) {
   return words.length >= 2 && words.some((w) => !ACK.has(w));
 }
 
+// The first message of a resumed chat: CarryContext's resume prompt or a moved question, not a task.
+const RESUME_PROMPT = /CarryContext tag:|^Read \S+\. It is a (?:handoff|question moved)/i;
+
+/**
+ * Whether a request starts a piece of work ("Release 0.12.0 with the walkthrough pages"), as
+ * opposed to a reply, a question, a rule ("Keep tokens in cookies"), a resume prompt or a few
+ * vague words ("more work").
+ */
+function isTask(text) {
+  const t = text.trim();
+  if (!isSubstantive(t) || /^\[/.test(t) || RESUME_PROMPT.test(t)) return false;
+  const first = t.split(/(?<=[.!?])\s+|\n+/)[0].trim();
+  return first.split(/\s+/).length >= 4 && !QUESTION.test(first) && !isRule(first);
+}
+
+// Words too common to tell two pieces of work apart.
+const STOP = new Set(
+  'the and for with from that this these those into onto then than but not now also just still only some all any its it’s our your their them they you are was were has have had will would should could can may might been being out off over under after before when what which who how why where here there more most less very much many each every other same such own about again first last next new old make made add added adding fix fixed update use used using change changed write wrote create created remove work works working done need needs want get got let lets please thing things way part'.split(' '),
+);
+
+/** Content words of a text, lowercased and without a plural "s", for a rough "same topic?" check. */
+const topicWords = (text) =>
+  new Set(
+    String(text || '')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w))
+      .map((w) => (w.length > 4 ? w.replace(/s$/, '') : w)),
+  );
+
+/**
+ * The goal carried over (the compaction summary's, else the previous handoff's) while the requests
+ * in `recent` continue it, or the first new task when it is about something else. '' when nothing
+ * was carried over: the chat's own first request is then the goal, even when it is a question.
+ */
+function sessionGoal(recentUsers, summary, prev) {
+  const carried = summary.Goal || prev.Goal || '';
+  if (!carried) return '';
+  const task = recentUsers.find((m) => isTask(m.text));
+  if (!task) return carried;
+  const known = topicWords([carried, summary['Open tasks'], summary['Next steps']].join('\n'));
+  return [...topicWords(task.text)].some((w) => known.has(w)) ? carried : truncate(task.text.trim(), 1500);
+}
+
+// "Next: …", "Still to do: …", "Remaining: …", "## Next steps" in the assistant's last reply.
+const NEXT_LABEL = /^\W*(?:next(?: steps?)?|still to do|left to do|to ?do|remaining|what'?s left)\W*?:\s*(.*)$/i;
+const NEXT_HEADING = /^#{1,4}\s*(?:next steps?|still to do|remaining)\s*:?\s*$/i;
+// "Want me to push the branch?", "Shall I open the PR?"
+const OFFER = /^(?:(?:do you )?want me to|would you like me to|shall i|should i)\s+(.+?)\?$/i;
+// "The flag still needs a test.", "It isn't documented yet."
+const PENDING = /\b(?:still (?:needs?|has to|have to|to)|needs? (?:a|an|the|to)\b|(?:isn'?t|aren'?t|is not|are not|not)\b[^.!?]*\byet\b|remains? to be)/i;
+const MAX_NEXT = 3;
+
+/**
+ * The next step the assistant named in its last reply, as bullets, or ''. Labels win over an offer,
+ * and an offer over a "still needs" remark; only the end of the reply is read for the last two, so
+ * an explanation earlier in it isn't taken for a plan.
+ */
+function statedNextStep(text) {
+  const lines = text.replace(/```[\s\S]*?```/g, '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const sentences = lines[i].split(/(?<=[.!?])\s+/);
+    const heading = NEXT_HEADING.test(lines[i].trim());
+    const label = heading ? null : sentences.map((s) => s.match(NEXT_LABEL)).find(Boolean);
+    if (!heading && !label) continue;
+    const rest = label ? sentences.slice(sentences.findIndex((s) => NEXT_LABEL.test(s))).join(' ').replace(NEXT_LABEL, '$1').trim() : '';
+    if (rest) return `- ${truncate(rest, 600)}`;
+    // A label or heading on its own line: the list under it.
+    const items = [];
+    for (const l of lines.slice(i + 1)) {
+      if (!l.trim()) { if (items.length) break; else continue; }
+      const item = l.match(/^\s*(?:[-*]|\d+[.)])\s+(.+)/);
+      if (!item) break;
+      items.push(`- ${truncate(item[1].trim(), 300)}`);
+    }
+    if (items.length) return items.slice(0, MAX_NEXT + 2).join('\n');
+  }
+  const tail = text.replace(/```[\s\S]*?```/g, '').trim().split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean).slice(-4);
+  const offer = tail.map((s) => s.match(OFFER)).find((m) => m && isSubstantive(m[1]));
+  if (offer) return `- Proposed, waiting for the user's OK: ${truncate(offer[1], 400)}`;
+  // A sentence that quotes something reports it ("it says 'not changed yet'"); it doesn't plan.
+  const pending = tail.filter((s) => PENDING.test(s) && !QUESTION.test(s) && !/["“”]/.test(s));
+  return pending.slice(0, MAX_NEXT).map((s) => `- ${truncate(s, 400)}`).join('\n');
+}
+
 /** The newest request that says what the work is, or '' (the goal then names the handoff). */
 const latestRequest = (users) => [...users].reverse().find((m) => isSubstantive(m.text))?.text || '';
 
@@ -396,6 +486,8 @@ module.exports = {
   llmSections,
   shortText,
   isSubstantive,
+  isTask,
+  statedNextStep,
   mergeDecisions,
   decisionEntries,
   normalizeDecision: normalize,

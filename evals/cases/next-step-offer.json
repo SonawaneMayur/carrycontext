@@ -1,0 +1,15 @@
+{
+  "about": "The assistant ends by offering the next action as a question, not as a 'Next:' line",
+  "cwd": "/work/shop",
+  "messages": [
+    { "role": "user", "text": "Fix the flaky checkout test that times out on CI." },
+    { "role": "assistant", "text": "The test waited on a real timer. I replaced it with fake timers in test/checkout.test.js, and it passed 50 runs in a row.", "tools": [{ "name": "Edit", "input": { "file_path": "/work/shop/test/checkout.test.js" } }, { "name": "Bash", "input": { "command": "for i in $(seq 50); do npm test -- checkout || break; done" } }] },
+    { "role": "user", "text": "great" },
+    { "role": "assistant", "text": "The fix is committed on fix/flaky-checkout. Want me to push the branch and open a pull request?" }
+  ],
+  "expect": {
+    "goal": { "any": ["flaky", "checkout"] },
+    "next steps": { "any": ["pull request", "push"] },
+    "files": { "all": ["test/checkout.test.js"] }
+  }
+}

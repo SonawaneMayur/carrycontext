@@ -13,6 +13,8 @@ Compact your AI coding sessions into one portable `handoff.md`, then pick up the
 
 **Every feature on one page: [the cheat sheet](docs/CHEATSHEET.md).** In VS Code, **CarryContext: Getting Started** walks through each one with a button to try it.
 
+**How it is designed and built: [the documentation index](docs/README.md)** (architecture, decision records, design documents, glossary).
+
 ![CarryContext in 7 steps: Claude Code finds a failing test, /compact writes a fact-checked handoff, Copilot picks it up and fixes the bug, and each branch keeps its own handoff](https://raw.githubusercontent.com/SonawaneMayur/carrycontext/main/docs/media/demo.gif)
 
 ## Install
