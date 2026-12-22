@@ -2,24 +2,24 @@
   "heuristic": {
     "checks": {
       "description": {
-        "passed": 3,
-        "total": 4
-      },
-      "goal": {
-        "passed": 3,
-        "total": 4
-      },
-      "files": {
-        "passed": 5,
+        "passed": 4,
         "total": 5
       },
+      "goal": {
+        "passed": 7,
+        "total": 7
+      },
+      "files": {
+        "passed": 9,
+        "total": 9
+      },
       "size": {
-        "passed": 8,
-        "total": 8
+        "passed": 12,
+        "total": 12
       },
       "next steps": {
-        "passed": 2,
-        "total": 4
+        "passed": 8,
+        "total": 8
       },
       "open tasks": {
         "passed": 2,
@@ -44,18 +44,18 @@
     },
     "cases": {
       "chatter-replies": [],
-      "codex-tools": [
-        "next steps"
-      ],
+      "codex-tools": [],
       "compaction": [],
       "decision-noise": [
         "decisions noise"
       ],
       "files-scope": [],
+      "goal-greeting-first": [],
+      "goal-pivot-after-compaction": [],
+      "next-step-offer": [],
+      "next-steps-stale-prev": [],
       "release-stale-goal": [
-        "description",
-        "goal",
-        "next steps"
+        "description"
       ],
       "secrets": [],
       "todo-in-progress": []

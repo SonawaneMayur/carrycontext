@@ -240,3 +240,38 @@ test('a newer todo list beats the compaction summary for tasks and next step', (
   assert.equal(sec['Open tasks'], '- [ ] Write Excel tests _(in progress)_');
   assert.equal(sec['Next steps'], '- Finish: Write Excel tests');
 });
+
+test('isTask: a piece of work, not a reply, question, rule, resume prompt or a few vague words', () => {
+  assert.ok(s.isTask('Release 0.12.0 with the walkthrough pages.'));
+  assert.ok(s.isTask('Now plan Windows support for 0.15.0: path handling first.'));
+  for (const t of ['hi', 'more work', 'sure, go ahead', 'where can I find the vsix?', 'Keep refresh tokens in httpOnly cookies, never in localStorage.', '[Request interrupted by user]',
+    'Read .claude/handoff.md. It is a handoff from a previous AI session on this project. Continue from its "Next steps".'])
+    assert.ok(!s.isTask(t), t);
+});
+
+test('heuristicSections: a new, unrelated task replaces the carried goal; a related one continues it', () => {
+  const prev = { Goal: 'Build a CLI that converts CSV files to other formats.' };
+  assert.equal(s.heuristicSections([user('hi'), user('Release version 0.3 to npm with a changelog')], prev).Goal, 'Release version 0.3 to npm with a changelog');
+  assert.equal(s.heuristicSections([user('Write tests for the CSV parser')], prev).Goal, prev.Goal, 'still about the CSV converter');
+  assert.equal(s.heuristicSections([user('hi'), user('Add a --dry-run flag to cleanup')], {}).Goal, 'Add a --dry-run flag to cleanup', 'a greeting is not the goal');
+  assert.equal(s.heuristicSections([user('what is a handoff?'), user('Add a --dry-run flag to cleanup')], {}).Goal, 'what is a handoff?', "with nothing carried over, the chat's first request is the goal");
+});
+
+test('statedNextStep reads the next step from the last reply', () => {
+  assert.equal(s.statedNextStep('Tests pass. Next: handle the empty cart.'), '- handle the empty cart.');
+  assert.equal(s.statedNextStep('Done.\n\nNext steps:\n1. Push the branch\n2. Open the PR\n\nThat is all.'), '- Push the branch\n- Open the PR');
+  assert.equal(s.statedNextStep('## Next steps\n- Run the migration'), '- Run the migration');
+  assert.equal(s.statedNextStep('Committed. Want me to push the branch and open a pull request?'), "- Proposed, waiting for the user's OK: push the branch and open a pull request");
+  assert.equal(s.statedNextStep('The flag works. It still needs a test.'), '- It still needs a test.');
+  assert.equal(s.statedNextStep('Plan: an Export button. Shall I go ahead?'), '', '"go ahead" names no work');
+  assert.equal(s.statedNextStep('All done and the tests pass.'), '');
+  assert.equal(s.statedNextStep('Its Current state says "Your repo has not been changed yet," but that is out of date.'), '', 'a quote is a report');
+  assert.equal(s.statedNextStep('The lock needs a timeout because a crash leaves it held.\nI added one.\nTests pass.\nThe build is green.\nThe docs are updated.'), '', 'an explanation early in the reply is not a plan');
+});
+
+test('heuristicSections: the next step the last reply names beats a stale one from the previous handoff', () => {
+  const sec = s.heuristicSections([user('Write tests for the parser'), assistant('Tests added.'), user('Now add a --json output flag'), assistant("Added --json. It isn't documented yet.")], { 'Next steps': '- Write tests for the parser.' });
+  assert.equal(sec['Next steps'], "- It isn't documented yet.");
+  const kept = s.heuristicSections([user('Now add a --json output flag'), assistant('Added --json.')], { 'Next steps': '- Write tests for the parser.' });
+  assert.match(kept['Next steps'], /^- Write tests for the parser\.\n\n_From the previous handoff\. The recent requests above may have done it already\._$/);
+});

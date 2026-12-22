@@ -1,0 +1,18 @@
+{
+  "about": "The previous handoff's next step was done in this session, and a new one was named",
+  "cwd": "/work/csvtool",
+  "prev": {
+    "Goal": "Build a CLI that converts CSV files to other formats.",
+    "Next steps": "- Write tests for the CSV parser."
+  },
+  "messages": [
+    { "role": "user", "text": "Write tests for the CSV parser." },
+    { "role": "assistant", "text": "Added test/parser.test.js with quoted fields, empty lines and a BOM. All 14 tests pass.", "tools": [{ "name": "Write", "input": { "file_path": "/work/csvtool/test/parser.test.js" } }] },
+    { "role": "user", "text": "Now add a --json output flag." },
+    { "role": "assistant", "text": "Added --json in src/cli.js; it prints one JSON object per row. It isn't documented yet: the README's options table needs a line for it.", "tools": [{ "name": "Edit", "input": { "file_path": "/work/csvtool/src/cli.js" } }] }
+  ],
+  "expect": {
+    "next steps": { "any": ["readme"], "none": ["tests for the csv parser"] },
+    "files": { "all": ["src/cli.js"] }
+  }
+}
