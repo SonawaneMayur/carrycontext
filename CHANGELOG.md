@@ -4,6 +4,10 @@ All notable changes to CarryContext are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Handoffs written without an LLM summarizer** had a stale goal and an empty Next steps. The goal now follows a new, unrelated task instead of a goal carried over from an earlier handoff or compaction, and a greeting or resume prompt is never the goal. Next steps now comes from the assistant's last reply ("Next: …", "Still to do: …", "Want me to …?") instead of a placeholder or an outdated step. A step kept from the previous handoff after newer requests is marked as possibly done.
+
 ## [0.15.0] - 2026-12-15
 
 ### Added
