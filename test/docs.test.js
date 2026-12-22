@@ -19,11 +19,14 @@ const PRIVATE = privateFolders();
 /** The docs/ folders this clone's .git/info/exclude lists (worktrees share the main one's). */
 function privateFolders() {
   try {
+    // Read instead of checking first: .git is a folder in a clone and a "gitdir:" file in a worktree.
     let gitDir = path.join(root, '.git');
-    if (fs.statSync(gitDir).isFile()) {
-      gitDir = path.resolve(root, fs.readFileSync(gitDir, 'utf8').match(/^gitdir:\s*(.+)$/m)[1].trim());
-      const common = path.join(gitDir, 'commondir');
-      if (fs.existsSync(common)) gitDir = path.resolve(gitDir, fs.readFileSync(common, 'utf8').trim());
+    let pointer = null;
+    try { pointer = fs.readFileSync(gitDir, 'utf8'); } catch (e) { if (e.code !== 'EISDIR') throw e; }
+    if (pointer) {
+      gitDir = path.resolve(root, pointer.match(/^gitdir:\s*(.+)$/m)[1].trim());
+      try { gitDir = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()); }
+      catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
     return fs.readFileSync(path.join(gitDir, 'info', 'exclude'), 'utf8').split('\n')
       .map((line) => line.trim().match(/^\/?docs\/([^/*!#\s]+)\/?$/))
